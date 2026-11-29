@@ -43,39 +43,27 @@ where
     S::Key: PauliBits + LossInfo,
     A: Angle<S::Coeff>,
 {
+    #[inline]
     fn rotate_2(&mut self, axis_a: Pauli, axis_b: Pauli, a: usize, b: usize, theta: A) {
         self.check_pair(a, b);
         let (sin, cos) = theta.sin_cos();
         self.storage.branch_in_place(|key, coeff| {
-            pair_branch(key, coeff, [axis_a, axis_b], [a, b], &sin, &cos)
+            // A lost site drops out of the generator, preserving the reference's
+            // single-qubit fallback on the surviving site.
+            let axis_a = if key.is_lost(a) { Pauli::I } else { axis_a };
+            let axis_b = if key.is_lost(b) { Pauli::I } else { axis_b };
+            let (mask_a, anti_a, negative_a) = local_product(axis_a, key.x_bit(a), key.z_bit(a));
+            let (mask_b, anti_b, negative_b) = local_product(axis_b, key.x_bit(b), key.z_bit(b));
+            if anti_a == anti_b {
+                return None;
+            }
+            // Exactly one local product anticommutes; the other has phase +1.
+            let negative = if anti_a { negative_a } else { negative_b };
+            let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
+            *coeff *= &cos;
+            Some((key.toggled_bits2(a, mask_a, b, mask_b), branch))
         });
     }
-}
-
-// Shared by two-qubit rotations and CRx's conditional ZX rotation.
-#[inline]
-fn pair_branch<W: PauliBits + LossInfo + Clone, C: Coefficient>(
-    key: &W,
-    coeff: &mut C,
-    [axis_a, axis_b]: [Pauli; 2],
-    [a, b]: [usize; 2],
-    sin: &C,
-    cos: &C,
-) -> Option<(W, C)> {
-    // A lost site drops out of the generator, preserving the reference's
-    // single-qubit fallback on the surviving site.
-    let axis_a = if key.is_lost(a) { Pauli::I } else { axis_a };
-    let axis_b = if key.is_lost(b) { Pauli::I } else { axis_b };
-    let (mask_a, anti_a, negative_a) = local_product(axis_a, key.x_bit(a), key.z_bit(a));
-    let (mask_b, anti_b, negative_b) = local_product(axis_b, key.x_bit(b), key.z_bit(b));
-    if anti_a == anti_b {
-        return None;
-    }
-    // Exactly one local product anticommutes; the other has phase +1.
-    let negative = if anti_a { negative_a } else { negative_b };
-    let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
-    *coeff *= cos;
-    Some((key.toggled_bits2(a, mask_a, b, mask_b), branch))
 }
 
 /// Generator mask, anticommutation, and sign of i * axis * word (when anticommuting).
@@ -128,6 +116,7 @@ where
     S::Key: PauliBits + LossInfo,
     A: Angle<S::Coeff>,
 {
+    #[inline]
     fn r(&mut self, qubit: usize, axis_angle: A, theta: A) {
         self.check_qubit(qubit);
         let (sin, cos) = axis_angle.sin_cos();
@@ -162,14 +151,25 @@ where
             if key.is_lost(control) {
                 return None;
             }
-            pair_branch(
-                key,
-                coeff,
-                [Pauli::Z, Pauli::X],
-                [control, target],
-                &sin,
-                &cos,
-            )
+            if key.is_lost(target) {
+                return single_branch(key, coeff, Pauli::Z, control, &sin, &cos);
+            }
+            let control_x = key.x_bit(control);
+            if control_x == key.z_bit(target) {
+                return None;
+            }
+            // Sign of i * ZX * word when exactly one site anticommutes.
+            let negative = if control_x {
+                !key.z_bit(control)
+            } else {
+                key.x_bit(target)
+            };
+            let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
+            *coeff *= &cos;
+            Some((
+                key.toggled_bits2(control, [false, true], target, [true, false]),
+                branch,
+            ))
         });
     }
 }

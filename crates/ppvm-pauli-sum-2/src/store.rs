@@ -176,6 +176,7 @@ impl<K: Indexable, C: Coefficient> SignFlipByKey for HashMapStore<K, C> {
 }
 
 impl<K: Indexable, C: Coefficient> BranchInPlace for HashMapStore<K, C> {
+    #[inline]
     fn branch_in_place(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<(K, C)>) {
         let mut branches = std::mem::take(&mut self.buffer);
         for (key, coeff) in &mut self.terms {

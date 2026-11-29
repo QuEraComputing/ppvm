@@ -3,7 +3,7 @@
 
 use approx::assert_abs_diff_eq;
 use num::Complex;
-use ppvm_pauli_sum_2::{LossyPauliSum, LossyPauliWord, PauliSum, PauliWord};
+use ppvm_pauli_sum_2::{CoefficientThreshold, LossyPauliSum, PauliSum, PauliWord};
 use ppvm_traits_2::{
     Angle, CRx, Pauli, RotXY, RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate,
     U3Gate,
@@ -273,26 +273,45 @@ fn crx_accepts_complex_angles() {
 }
 
 #[test]
-fn controlled_rotation_loss_follows_generator_decomposition() {
-    let mut sum = LossyPauliSum::<f64>::new(2);
-    sum += ("LZ", 1.0);
-    sum.crx(0, 1, 0.37);
-    assert_abs_diff_eq!(
-        sum.get(&LossyPauliWord::from("LZ")).unwrap(),
-        1.0,
-        epsilon = 1e-12
-    );
-    assert_abs_diff_eq!(
-        sum.get(&LossyPauliWord::from("LY")).unwrap(),
-        0.0,
-        epsilon = 1e-12
-    );
+fn crx_skips_lost_controls_and_preserves_lost_target_fallback() {
+    for (control, target) in [(0, 1), (1, 0)] {
+        for word in ["LI", "LX", "LY", "LZ", "LL"] {
+            let word = if control == 0 {
+                word.to_owned()
+            } else {
+                word.chars().rev().collect()
+            };
+            for theta in [0.0, 0.37, -0.81] {
+                let mut sum = LossyPauliSum::<C>::new(2);
+                sum += (word.as_str(), C::new(0.3, -0.7));
+                let original = sum.clone();
+                sum.crx(control, target, theta);
+                assert_eq!(sum, original);
+                assert_eq!(sum.len(), 1);
+            }
+        }
+    }
     let mut sum = LossyPauliSum::<f64>::new(2);
     sum += ("XL", 1.0);
     let mut expected = sum.clone();
     expected.rz(0, -0.37 / 2.0);
     sum.crx(0, 1, 0.37);
     assert_abs_diff_eq!(sum, expected, epsilon = 1e-12);
+}
+
+#[test]
+fn crx_keeps_explicit_zeros_and_does_not_truncate() {
+    let mut sum = LossyPauliSum::<f64, _>::with_policy(2, CoefficientThreshold { threshold: 10.0 });
+    sum += ("LZ", 0.0);
+    sum += ("ZY", 1.0);
+    sum.crx(0, 1, 0.0);
+    assert_eq!(sum.get(&"LZ".into()), Some(0.0));
+    assert_eq!(sum.get(&"ZY".into()), Some(1.0));
+    assert!(sum.len() > 2); // Live-control zero branches remain stored.
+    sum.reduce();
+    assert_eq!(sum.len(), 1);
+    sum.truncate();
+    assert!(sum.is_empty());
 }
 
 #[test]

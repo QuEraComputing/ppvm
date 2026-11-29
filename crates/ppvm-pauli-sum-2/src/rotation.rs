@@ -3,7 +3,7 @@
 
 //! Heisenberg rotations, with reduction and truncation left to the caller.
 //! Two-site generators drop lost sites, leaving a rotation on the survivor.
-//! For CRx, a lost control cancels the rotations; a lost target leaves
+//! For CRx, a lost control is unchanged; a lost target leaves
 //! Rz(-theta/2) on the control.
 
 use ppvm_traits_2::{
@@ -47,22 +47,35 @@ where
         self.check_pair(a, b);
         let (sin, cos) = theta.sin_cos();
         self.storage.branch_in_place(|key, coeff| {
-            // A lost site drops out of the generator, preserving the reference's
-            // single-qubit fallback on the surviving site.
-            let axis_a = if key.is_lost(a) { Pauli::I } else { axis_a };
-            let axis_b = if key.is_lost(b) { Pauli::I } else { axis_b };
-            let (mask_a, anti_a, negative_a) = local_product(axis_a, key.x_bit(a), key.z_bit(a));
-            let (mask_b, anti_b, negative_b) = local_product(axis_b, key.x_bit(b), key.z_bit(b));
-            if anti_a == anti_b {
-                return None;
-            }
-            // Exactly one local product anticommutes; the other has phase +1.
-            let negative = if anti_a { negative_a } else { negative_b };
-            let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
-            *coeff *= &cos;
-            Some((key.toggled_bits2(a, mask_a, b, mask_b), branch))
+            pair_branch(key, coeff, [axis_a, axis_b], [a, b], &sin, &cos)
         });
     }
+}
+
+// Shared by two-qubit rotations and CRx's conditional ZX rotation.
+#[inline]
+fn pair_branch<W: PauliBits + LossInfo + Clone, C: Coefficient>(
+    key: &W,
+    coeff: &mut C,
+    [axis_a, axis_b]: [Pauli; 2],
+    [a, b]: [usize; 2],
+    sin: &C,
+    cos: &C,
+) -> Option<(W, C)> {
+    // A lost site drops out of the generator, preserving the reference's
+    // single-qubit fallback on the surviving site.
+    let axis_a = if key.is_lost(a) { Pauli::I } else { axis_a };
+    let axis_b = if key.is_lost(b) { Pauli::I } else { axis_b };
+    let (mask_a, anti_a, negative_a) = local_product(axis_a, key.x_bit(a), key.z_bit(a));
+    let (mask_b, anti_b, negative_b) = local_product(axis_b, key.x_bit(b), key.z_bit(b));
+    if anti_a == anti_b {
+        return None;
+    }
+    // Exactly one local product anticommutes; the other has phase +1.
+    let negative = if anti_a { negative_a } else { negative_b };
+    let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
+    *coeff *= cos;
+    Some((key.toggled_bits2(a, mask_a, b, mask_b), branch))
 }
 
 /// Generator mask, anticommutation, and sign of i * axis * word (when anticommuting).
@@ -128,18 +141,36 @@ where
     }
 }
 
-impl<S: Support, P, A> CRx<S::Coeff, A> for Sum<S, P>
+impl<S: BranchInPlace, P, A> CRx<S::Coeff, A> for Sum<S, P>
 where
-    Self: RotationOne<S::Coeff, A> + RotationTwo<S::Coeff, A>,
-    A: Angle<S::Coeff> + Clone + std::ops::Mul<f64, Output = A> + std::ops::Neg<Output = A>,
+    S::Key: PauliBits + LossInfo,
+    A: Angle<S::Coeff> + std::ops::Mul<f64, Output = A>,
 {
     fn crx(&mut self, control: usize, target: usize, theta: A) {
         self.check_pair(control, target);
-        // |1><1| ⊗ X = (IX - ZX)/2. The two generators commute.
-        // Loss follows the constituent rotations' surviving-site convention.
-        let half = theta * 0.5;
-        self.rx(target, half.clone());
-        self.rzx(control, target, -half);
+        // |1><1| ⊗ X = (IX - ZX)/2. Skip lost controls in both passes
+        // instead of creating branches that only cancel after the second pass.
+        let (sin, cos) = (theta * 0.5).sin_cos();
+        self.storage.branch_in_place(|key, coeff| {
+            if key.is_lost(control) {
+                return None;
+            }
+            single_branch(key, coeff, Pauli::X, target, &sin, &cos)
+        });
+        let sin = -sin;
+        self.storage.branch_in_place(|key, coeff| {
+            if key.is_lost(control) {
+                return None;
+            }
+            pair_branch(
+                key,
+                coeff,
+                [Pauli::Z, Pauli::X],
+                [control, target],
+                &sin,
+                &cos,
+            )
+        });
     }
 }
 

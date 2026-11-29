@@ -193,7 +193,10 @@ impl<K: Indexable, C: Coefficient> UpdateCoefficients for HashMapStore<K, C> {
 
 impl<K: Indexable, C: Coefficient> BranchInPlace for HashMapStore<K, C> {
     #[inline]
-    fn branch_in_place(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<(K, C)>) {
+    fn branch_in_place<I: IntoIterator<Item = (K, C)>>(
+        &mut self,
+        mut transform: impl FnMut(&K, &mut C) -> I,
+    ) {
         let mut branches = std::mem::take(&mut self.buffer);
         for (key, coeff) in &mut self.terms {
             branches.extend(transform(key, coeff));

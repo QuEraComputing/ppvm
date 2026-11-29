@@ -5,7 +5,8 @@ use approx::assert_abs_diff_eq;
 use num::Complex;
 use ppvm_pauli_sum_2::{LossyPauliSum, LossyPauliWord, PauliSum, PauliWord};
 use ppvm_traits_2::{
-    CRx, Pauli, RotXY, RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate, U3Gate,
+    Angle, CRx, Pauli, RotXY, RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate,
+    U3Gate,
 };
 
 const AXES: [(Pauli, char); 4] = [
@@ -132,12 +133,29 @@ fn u3_matches_dense_unitary() {
 
 #[test]
 fn xy_rotation_matches_dense_unitary() {
-    let mut sum = observable();
-    sum.r(1, 0.51, 0.37);
-    let forward = rotation(Pauli::I, Pauli::Z, 0.51);
-    let x = rotation(Pauli::I, Pauli::X, 0.37);
-    let backward = rotation(Pauli::I, Pauli::Z, -0.51);
-    check_conjugation(&sum, multiply(multiply(forward, x), backward));
+    // Angle values need neither Neg nor Clone.
+    struct TestAngle(f64);
+
+    impl Angle<C> for TestAngle {
+        fn sin_cos(&self) -> (C, C) {
+            let (sin, cos) = self.0.sin_cos();
+            (C::new(sin, 0.0), C::new(cos, 0.0))
+        }
+    }
+
+    for axis_angle in [0.0, 0.51, -0.82] {
+        for theta in [0.0, 0.37, -0.63] {
+            let mut sum = observable();
+            sum.r(1, TestAngle(axis_angle), TestAngle(theta));
+            let mut numeric = observable();
+            numeric.r(1, axis_angle, theta);
+            assert_abs_diff_eq!(sum, numeric, epsilon = 1e-12);
+            let forward = rotation(Pauli::I, Pauli::Z, axis_angle);
+            let x = rotation(Pauli::I, Pauli::X, theta);
+            let backward = rotation(Pauli::I, Pauli::Z, -axis_angle);
+            check_conjugation(&sum, multiply(multiply(forward, x), backward));
+        }
+    }
 }
 
 #[test]

@@ -110,15 +110,21 @@ where
     }
 }
 
-impl<S: Support, P, A> RotXY<S::Coeff, A> for Sum<S, P>
+impl<S: BranchInPlace, P, A> RotXY<S::Coeff, A> for Sum<S, P>
 where
-    Self: RotationOne<S::Coeff, A>,
-    A: Angle<S::Coeff> + Clone + std::ops::Neg<Output = A>,
+    S::Key: PauliBits + LossInfo,
+    A: Angle<S::Coeff>,
 {
     fn r(&mut self, qubit: usize, axis_angle: A, theta: A) {
-        self.rz(qubit, axis_angle.clone());
+        self.check_qubit(qubit);
+        let (sin, cos) = axis_angle.sin_cos();
+        self.storage
+            .branch_in_place(|key, coeff| single_branch(key, coeff, Pauli::Z, qubit, &sin, &cos));
         self.rx(qubit, theta);
-        self.rz(qubit, -axis_angle);
+        // sin(-angle) = -sin(angle), cos(-angle) = cos(angle).
+        let sin = -sin;
+        self.storage
+            .branch_in_place(|key, coeff| single_branch(key, coeff, Pauli::Z, qubit, &sin, &cos));
     }
 }
 

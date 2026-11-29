@@ -2244,7 +2244,6 @@ name = "ppvm-pauli-sum-2"
 version = "0.4.1"
 dependencies = [
  "approx",
- "criterion 0.8.2",
  "num",
  "ppvm-lossy-pauli-word-2",
  "ppvm-pauli-sum",

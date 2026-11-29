@@ -278,7 +278,7 @@ fn controlled_rotation_loss_follows_generator_decomposition() {
 }
 
 #[test]
-fn specialized_pairs_match_generic_with_loss_and_complex_coefficients() {
+fn named_pairs_match_generic_with_loss_and_complex_coefficients() {
     type Gate = fn(&mut LossyPauliSum<C>, usize, usize, f64);
     let gates: [(Pauli, Gate); 3] = [
         (Pauli::X, LossyPauliSum::rxx),

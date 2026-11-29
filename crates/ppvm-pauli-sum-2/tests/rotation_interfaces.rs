@@ -3,9 +3,10 @@
 
 use approx::assert_abs_diff_eq;
 use num::Complex;
-use ppvm_pauli_sum_2::{LossyPauliSum, LossyPauliWord, PauliSum, PauliWord};
+use ppvm_pauli_sum_2::{CoefficientThreshold, LossyPauliSum, PauliSum, PauliWord};
 use ppvm_traits_2::{
-    CRx, Pauli, RotXY, RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate, U3Gate,
+    Angle, CRx, Pauli, RotXY, RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate,
+    U3Gate,
 };
 
 const AXES: [(Pauli, char); 4] = [
@@ -132,12 +133,29 @@ fn u3_matches_dense_unitary() {
 
 #[test]
 fn xy_rotation_matches_dense_unitary() {
-    let mut sum = observable();
-    sum.r(1, 0.51, 0.37);
-    let forward = rotation(Pauli::I, Pauli::Z, 0.51);
-    let x = rotation(Pauli::I, Pauli::X, 0.37);
-    let backward = rotation(Pauli::I, Pauli::Z, -0.51);
-    check_conjugation(&sum, multiply(multiply(forward, x), backward));
+    // Angle values need neither Neg nor Clone.
+    struct TestAngle(f64);
+
+    impl Angle<C> for TestAngle {
+        fn sin_cos(&self) -> (C, C) {
+            let (sin, cos) = self.0.sin_cos();
+            (C::new(sin, 0.0), C::new(cos, 0.0))
+        }
+    }
+
+    for axis_angle in [0.0, 0.51, -0.82] {
+        for theta in [0.0, 0.37, -0.63] {
+            let mut sum = observable();
+            sum.r(1, TestAngle(axis_angle), TestAngle(theta));
+            let mut numeric = observable();
+            numeric.r(1, axis_angle, theta);
+            assert_abs_diff_eq!(sum, numeric, epsilon = 1e-12);
+            let forward = rotation(Pauli::I, Pauli::Z, axis_angle);
+            let x = rotation(Pauli::I, Pauli::X, theta);
+            let backward = rotation(Pauli::I, Pauli::Z, -axis_angle);
+            check_conjugation(&sum, multiply(multiply(forward, x), backward));
+        }
+    }
 }
 
 #[test]
@@ -255,20 +273,22 @@ fn crx_accepts_complex_angles() {
 }
 
 #[test]
-fn controlled_rotation_loss_follows_generator_decomposition() {
-    let mut sum = LossyPauliSum::<f64>::new(2);
-    sum += ("LZ", 1.0);
-    sum.crx(0, 1, 0.37);
-    assert_abs_diff_eq!(
-        sum.get(&LossyPauliWord::from("LZ")).unwrap(),
-        1.0,
-        epsilon = 1e-12
-    );
-    assert_abs_diff_eq!(
-        sum.get(&LossyPauliWord::from("LY")).unwrap(),
-        0.0,
-        epsilon = 1e-12
-    );
+fn crx_skips_lost_controls_and_preserves_lost_target_fallback() {
+    let lost_control = [
+        (0, 1, ["LI", "LX", "LY", "LZ", "LL"]),
+        (1, 0, ["IL", "XL", "YL", "ZL", "LL"]),
+    ];
+    for (control, target, words) in lost_control {
+        for word in words {
+            for theta in [0.0, 0.37, -0.81] {
+                let mut sum = LossyPauliSum::<C>::new(2);
+                sum += (word, C::new(0.3, -0.7));
+                let original = sum.clone();
+                sum.crx(control, target, theta);
+                assert_eq!(sum, original);
+            }
+        }
+    }
     let mut sum = LossyPauliSum::<f64>::new(2);
     sum += ("XL", 1.0);
     let mut expected = sum.clone();
@@ -278,7 +298,23 @@ fn controlled_rotation_loss_follows_generator_decomposition() {
 }
 
 #[test]
-fn specialized_pairs_match_generic_with_loss_and_complex_coefficients() {
+fn crx_keeps_explicit_zeros_and_does_not_truncate() {
+    let mut sum = LossyPauliSum::<f64, _>::with_policy(2, CoefficientThreshold { threshold: 10.0 });
+    sum += ("LZ", 0.0);
+    sum += ("ZY", 1.0);
+    sum.crx(0, 1, 0.0);
+    assert_eq!(sum.get(&"LZ".into()), Some(0.0));
+    assert_eq!(sum.get(&"ZY".into()), Some(1.0));
+    // Live-control zero branches remain stored: ZZ, IZ, IY.
+    assert_eq!(sum.len(), 5);
+    sum.reduce();
+    assert_eq!(sum.len(), 1);
+    sum.truncate();
+    assert!(sum.is_empty());
+}
+
+#[test]
+fn named_pairs_match_generic_with_loss_and_complex_coefficients() {
     type Gate = fn(&mut LossyPauliSum<C>, usize, usize, f64);
     let gates: [(Pauli, Gate); 3] = [
         (Pauli::X, LossyPauliSum::rxx),
@@ -298,7 +334,7 @@ fn specialized_pairs_match_generic_with_loss_and_complex_coefficients() {
         for theta in [0.0, 0.37, -0.81] {
             for (a, b) in [(0, 1), (1, 0)] {
                 let mut sum = original.clone();
-                let mut expected = sum.clone();
+                let mut expected = original.clone();
                 expected.rotate_2(axis, axis, a, b, theta);
                 gate(&mut sum, a, b, theta);
                 assert_abs_diff_eq!(sum, expected, epsilon = 1e-12);

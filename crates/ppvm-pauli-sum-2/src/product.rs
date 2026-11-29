@@ -36,3 +36,47 @@ where
         out
     }
 }
+
+// Owned operands forward to the borrowed product, which always builds a fresh
+// store, so taking ownership saves nothing but lets `a * b` read naturally.
+impl<S, P, P2> Mul<Sum<S, P2>> for Sum<S, P>
+where
+    S: Multiply + StoreAlloc,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+    P: Clone,
+{
+    type Output = Sum<S, P>;
+
+    fn mul(self, rhs: Sum<S, P2>) -> Self::Output {
+        &self * &rhs
+    }
+}
+
+impl<S, P, P2> Mul<&Sum<S, P2>> for Sum<S, P>
+where
+    S: Multiply + StoreAlloc,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+    P: Clone,
+{
+    type Output = Sum<S, P>;
+
+    fn mul(self, rhs: &Sum<S, P2>) -> Self::Output {
+        &self * rhs
+    }
+}
+
+impl<S, P, P2> Mul<Sum<S, P2>> for &Sum<S, P>
+where
+    S: Multiply + StoreAlloc,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+    P: Clone,
+{
+    type Output = Sum<S, P>;
+
+    fn mul(self, rhs: Sum<S, P2>) -> Self::Output {
+        self * &rhs
+    }
+}

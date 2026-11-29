@@ -82,3 +82,17 @@ fn products_keep_zeros_and_the_left_policy_without_truncating() {
 fn products_reject_mismatched_widths() {
     let _ = &word("XI") * &word("X");
 }
+
+#[test]
+fn owned_and_borrowed_operands_give_the_same_product() {
+    let mut a = PauliSum::<C, _>::with_policy(3, CoefficientThreshold { threshold: 10.0 });
+    for (key, coeff) in random_sum(3, 6, 4).iter() {
+        a += (key, coeff);
+    }
+    let b = random_sum(3, 6, 5);
+    let expected = &a * &b;
+    assert_eq!(a.clone() * b.clone(), expected);
+    assert_eq!(a.clone() * &b, expected);
+    assert_eq!(&a * b.clone(), expected);
+    assert_eq!((a * b).policy().threshold, 10.0);
+}

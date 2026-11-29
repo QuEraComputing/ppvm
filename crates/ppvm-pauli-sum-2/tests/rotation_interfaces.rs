@@ -274,20 +274,18 @@ fn crx_accepts_complex_angles() {
 
 #[test]
 fn crx_skips_lost_controls_and_preserves_lost_target_fallback() {
-    for (control, target) in [(0, 1), (1, 0)] {
-        for word in ["LI", "LX", "LY", "LZ", "LL"] {
-            let word = if control == 0 {
-                word.to_owned()
-            } else {
-                word.chars().rev().collect()
-            };
+    let lost_control = [
+        (0, 1, ["LI", "LX", "LY", "LZ", "LL"]),
+        (1, 0, ["IL", "XL", "YL", "ZL", "LL"]),
+    ];
+    for (control, target, words) in lost_control {
+        for word in words {
             for theta in [0.0, 0.37, -0.81] {
                 let mut sum = LossyPauliSum::<C>::new(2);
-                sum += (word.as_str(), C::new(0.3, -0.7));
+                sum += (word, C::new(0.3, -0.7));
                 let original = sum.clone();
                 sum.crx(control, target, theta);
                 assert_eq!(sum, original);
-                assert_eq!(sum.len(), 1);
             }
         }
     }
@@ -307,7 +305,8 @@ fn crx_keeps_explicit_zeros_and_does_not_truncate() {
     sum.crx(0, 1, 0.0);
     assert_eq!(sum.get(&"LZ".into()), Some(0.0));
     assert_eq!(sum.get(&"ZY".into()), Some(1.0));
-    assert!(sum.len() > 2); // Live-control zero branches remain stored.
+    // Live-control zero branches remain stored: ZZ, IZ, IY.
+    assert_eq!(sum.len(), 5);
     sum.reduce();
     assert_eq!(sum.len(), 1);
     sum.truncate();
@@ -335,7 +334,7 @@ fn named_pairs_match_generic_with_loss_and_complex_coefficients() {
         for theta in [0.0, 0.37, -0.81] {
             for (a, b) in [(0, 1), (1, 0)] {
                 let mut sum = original.clone();
-                let mut expected = sum.clone();
+                let mut expected = original.clone();
                 expected.rotate_2(axis, axis, a, b, theta);
                 gate(&mut sum, a, b, theta);
                 assert_abs_diff_eq!(sum, expected, epsilon = 1e-12);

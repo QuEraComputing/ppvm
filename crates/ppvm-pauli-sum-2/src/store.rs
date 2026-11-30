@@ -183,7 +183,6 @@ impl<K: Indexable, C: Coefficient> SignFlipByKey for HashMapStore<K, C> {
     }
 }
 
-<<<<<<< HEAD
 impl<K: Indexable, C: Coefficient> UpdateCoefficients for HashMapStore<K, C> {
     fn update_coefficients(&mut self, mut update: impl FnMut(&K, &mut C)) {
         for (key, coeff) in &mut self.terms {
@@ -201,16 +200,6 @@ impl<K: Indexable, C: Coefficient> BranchInPlace for HashMapStore<K, C> {
         let mut branches = std::mem::take(&mut self.buffer);
         for (key, coeff) in &mut self.terms {
             branches.extend(transform(key, coeff));
-=======
-impl<K: Indexable, C: Coefficient> BranchInPlace for HashMapStore<K, C> {
-    #[inline]
-    fn branch_in_place(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<(K, C)>) {
-        let mut branches = std::mem::take(&mut self.buffer);
-        for (key, coeff) in &mut self.terms {
-            if let Some(branch) = transform(key, coeff) {
-                branches.push(branch);
-            }
->>>>>>> trait-2/ppvm-pauli-sum-2
         }
         for (key, coeff) in branches.drain(..) {
             self.terms.accumulate(key, coeff);

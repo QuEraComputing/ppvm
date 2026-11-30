@@ -2246,7 +2246,6 @@ dependencies = [
  "approx",
  "num",
  "ppvm-lossy-pauli-word-2",
- "ppvm-pauli-sum",
  "ppvm-pauli-word-2",
  "ppvm-phased-pauli-word-2",
  "ppvm-tableau-2",

@@ -15,7 +15,7 @@ impl<S: RekeyBijective, P> Sum<S, P>
 where
     S::Key: PauliBits + LossInfo,
 {
-    /// Conjugate the terms for which `touched` is true; all others are left in place.
+    /// Conjugate terms for which `touched` is true; other keys and coefficients are unchanged.
     fn conjugate_terms(
         &mut self,
         touched: impl Fn(&S::Key) -> bool,

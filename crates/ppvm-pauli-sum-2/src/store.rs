@@ -19,8 +19,8 @@ pub trait StoreAlloc {
 
 /// Replace each key with a unique new key, optionally changing its coefficient.
 pub trait RekeyBijective: Support {
-    /// The callback may update the coefficient in place and returns the new key,
-    /// or `None` if the key is unchanged. Distinct keys must map to distinct keys.
+    /// The callback may update the coefficient in place and returns a replacement
+    /// key, or `None` to retain the original. Distinct keys must map to distinct keys.
     /// Zero coefficients remain stored; callers must preserve word widths.
     fn rekey_bijective(
         &mut self,
@@ -38,8 +38,7 @@ pub trait RekeyBijective: Support {
 }
 
 /// Negate selected coefficients without moving keys or rebuilding storage.
-/// Kept apart from [`UpdateCoefficients`]: Clifford `X`/`Y`/`Z` measured ~25%
-/// slower when routed through the general update closure.
+/// A separate hot loop keeps Clifford `X`/`Y`/`Z` sign updates specialized.
 pub trait SignFlipByKey: Support {
     /// Negate a coefficient exactly when `negate` returns true for its key.
     fn flip_sign_by_key(&mut self, negate: impl Fn(&Self::Key) -> bool);
@@ -241,16 +240,19 @@ impl<K: Indexable, C: Coefficient> RekeyBijective for HashMapStore<K, C> {
         }
         std::mem::swap(&mut self.terms, &mut self.auxiliary);
     }
+
     #[inline(always)]
     fn rekey_bijective_partial(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<K>) {
-        // Keeping unchanged buckets wins for small tables; streaming to the spare
-        // wins beyond a few MiB. Heap-backed coefficients should always move.
+        // Measured crossover based on table payload capacity, not live term count.
+        const PARTIAL_REKEY_MAX_BYTES: usize = 4 * 1024 * 1024;
+        // Keep unchanged buckets in small tables; stream large tables to the spare.
+        // Heap-backed coefficients always move to avoid cloning their contents.
         if C::PREFER_MOVED_REKEY
             || self
                 .terms
                 .capacity()
                 .saturating_mul(std::mem::size_of::<(K, C)>())
-                > 4 * 1024 * 1024
+                > PARTIAL_REKEY_MAX_BYTES
         {
             self.rekey_bijective(transform);
             return;

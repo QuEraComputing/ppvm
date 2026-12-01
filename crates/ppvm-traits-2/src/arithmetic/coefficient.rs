@@ -20,6 +20,10 @@ pub trait Coefficient:
     + Send
     + Sync
 {
+    /// Move coefficients during bijective rekeys, avoiding potentially expensive clones.
+    /// Small numeric types may opt into a faster borrowed traversal instead.
+    const PREFER_MOVED_REKEY: bool = true;
+
     /// Multiply by `sign ∈ {-1, +1}` (encoded as `i8`).
     fn mul_sign(&self, sign: i8) -> Self;
 
@@ -36,6 +40,8 @@ pub trait Coefficient:
 }
 
 impl Coefficient for f64 {
+    const PREFER_MOVED_REKEY: bool = false;
+
     #[inline]
     fn mul_sign(&self, sign: i8) -> Self {
         (sign as f64) * (*self)
@@ -48,6 +54,8 @@ impl Coefficient for f64 {
 }
 
 impl Coefficient for num::Complex<f64> {
+    const PREFER_MOVED_REKEY: bool = false;
+
     #[inline]
     fn mul_sign(&self, sign: i8) -> Self {
         (sign as f64) * (*self)

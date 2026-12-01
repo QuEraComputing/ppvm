@@ -10,6 +10,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+hashbrown = { version = "0.17.1", default-features = false, features = ["inline-more"] }
 ppvm-traits-2 = { path = "../ppvm-traits-2" }
 ppvm-pauli-word-2 = { path = "../ppvm-pauli-word-2" }
 ppvm-lossy-pauli-word-2 = { path = "../ppvm-lossy-pauli-word-2" }

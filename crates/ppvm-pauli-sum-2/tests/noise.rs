@@ -79,6 +79,32 @@ fn depolarization_matches_uniform_pauli_channels_including_loss() {
 }
 
 #[test]
+fn depolarize2_matches_uniform_noise_across_packed_boundaries() {
+    use ppvm_pauli_sum_2::{HashMapStore, Sum};
+    type WideSum = Sum<HashMapStore<PauliWord<[u64; 2]>, f64>>;
+
+    for (a, b) in [(0, 7), (7, 8), (63, 64), (126, 127)] {
+        let mut original = WideSum::new(128);
+        for x in ["I", "X", "Y", "Z"] {
+            for z in ["I", "X", "Y", "Z"] {
+                let mut word = "I".repeat(128);
+                word.replace_range(a..a + 1, x);
+                word.replace_range(b..b + 1, z);
+                original += (word.as_str(), 1.0);
+            }
+        }
+        for p in [0.0, 0.3, 15.0 / 16.0, 1.0] {
+            let mut actual = original.clone();
+            let mut expected = original.clone();
+            actual.depolarize2(a, b, p);
+            expected.two_qubit_pauli_error(a, b, [p / 15.0; 15]);
+            assert_abs_diff_eq!(actual, expected, epsilon = 1e-12);
+            assert_eq!(actual.len(), 16, "zero terms must remain stored");
+        }
+    }
+}
+
+#[test]
 fn noise_does_not_reduce_or_truncate() {
     let mut sum = PauliSum::<f64, _>::with_policy(1, CoefficientThreshold { threshold: 10.0 });
     sum += ("X", 1.0);

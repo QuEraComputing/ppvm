@@ -28,6 +28,7 @@ impl<S: UpdateCoefficients, P> PauliError<S::Coeff> for Sum<S, P>
 where
     S::Key: PauliBits + LossInfo,
 {
+    #[inline(always)]
     fn pauli_error(&mut self, qubit: usize, [px, py, pz]: [S::Coeff; 3]) {
         self.check_qubit(qubit);
         let factor = |a: S::Coeff, b: S::Coeff| {
@@ -54,6 +55,7 @@ impl<S: UpdateCoefficients, P> TwoQubitPauliError<S::Coeff> for Sum<S, P>
 where
     S::Key: PauliBits + LossInfo,
 {
+    #[inline(always)]
     fn two_qubit_pauli_error(&mut self, a: usize, b: usize, p: [S::Coeff; 15]) {
         self.check_pair(a, b);
         // Probabilities use I, X, Y, Z order; packed codes use I, X, Z, Y.
@@ -85,6 +87,7 @@ where
     S::Key: PauliBits + LossInfo,
     S::Coeff: From<f64>,
 {
+    #[inline(always)]
     fn depolarize1(&mut self, qubit: usize, p: S::Coeff) {
         self.check_qubit(qubit);
         let factor = S::Coeff::one() - p * S::Coeff::from(4.0 / 3.0);
@@ -102,11 +105,14 @@ where
     S::Key: PauliBits + LossInfo,
     S::Coeff: From<f64>,
 {
+    #[inline]
     fn depolarize2(&mut self, a: usize, b: usize, p: S::Coeff) {
         self.check_pair(a, b);
         let factor = S::Coeff::one() - p * S::Coeff::from(16.0 / 15.0);
         self.storage.update_coefficients(|key, coeff| {
-            if live_code(key, a) != 0 || live_code(key, b) != 0 {
+            if (!key.is_lost(a) && !key.is_identity_at(a))
+                || (!key.is_lost(b) && !key.is_identity_at(b))
+            {
                 *coeff *= &factor;
             }
         });

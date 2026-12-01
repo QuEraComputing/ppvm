@@ -6,6 +6,8 @@
 //! For CRx, terms with a lost control are unchanged; a lost target leaves
 //! Rz(-theta/2) on the control.
 
+use num::One;
+
 use ppvm_traits_2::{
     Angle, CRx, Coefficient, Pauli, PauliBits, RotXY, RotationOne, RotationOneBatch, RotationTwo,
     RotationTwoBatch, Support, TGate, U3Gate, loss::LossInfo,
@@ -19,6 +21,7 @@ where
     S::Key: PauliBits + LossInfo,
     A: Angle<S::Coeff>,
 {
+    #[inline]
     fn rotate_1(&mut self, axis: Pauli, qubit: usize, theta: A) {
         self.check_qubit(qubit);
         if axis == Pauli::I {
@@ -55,7 +58,7 @@ where
         });
     }
 
-    // XX and ZZ keep specialized passes; the generic rotate_2 is slower for them.
+    // Equal-axis rotations keep specialized passes for constant masks and phases.
     #[inline]
     fn rxx(&mut self, a: usize, b: usize, theta: A) {
         self.check_pair(a, b);
@@ -82,6 +85,32 @@ where
                 key.toggled_bits2(a, [true, false], b, [true, false]),
                 branch,
             ))
+        });
+    }
+
+    #[inline]
+    fn ryy(&mut self, a: usize, b: usize, theta: A) {
+        self.check_pair(a, b);
+        let (sin, cos) = theta.sin_cos();
+        self.storage.branch_in_place(|key, coeff| {
+            if key.is_lost(a) {
+                return single_branch(key, coeff, Pauli::Y, b, &sin, &cos);
+            }
+            if key.is_lost(b) {
+                return single_branch(key, coeff, Pauli::Y, a, &sin, &cos);
+            }
+            let code_a = key.pauli_code(a);
+            let code_b = key.pauli_code(b);
+            // Indexed by code_a + 4*code_b, with codes I/X/Z/Y. Zero marks
+            // commuting pairs; +/-1 is the sign of i*YY*word otherwise.
+            const YY_SIGNS: [i8; 16] = [0, 1, -1, 0, 1, 0, 0, 1, -1, 0, 0, -1, 0, 1, -1, 0];
+            let sign = YY_SIGNS[(code_a | (code_b << 2)) as usize];
+            if sign == 0 {
+                return None;
+            }
+            let branch = coeff.clone() * sin.mul_sign(sign);
+            *coeff *= &cos;
+            Some((key.toggled_bits2(a, [true, true], b, [true, true]), branch))
         });
     }
 
@@ -188,18 +217,52 @@ where
     S::Key: PauliBits + LossInfo,
     A: Angle<S::Coeff>,
 {
-    #[inline]
+    // Keep this larger fused loop out of callers containing many other gates.
+    #[inline(never)]
     fn r(&mut self, qubit: usize, axis_angle: A, theta: A) {
         self.check_qubit(qubit);
-        let (sin, cos) = axis_angle.sin_cos();
-        // Inline Rz passes keep the axis constant in the hot loop.
-        self.storage
-            .branch_in_place(|key, coeff| single_branch(key, coeff, Pauli::Z, qubit, &sin, &cos));
-        self.rx(qubit, theta);
-        // sin(-angle) = -sin(angle), cos(-angle) = cos(angle).
-        let sin = -sin;
-        self.storage
-            .branch_in_place(|key, coeff| single_branch(key, coeff, Pauli::Z, qubit, &sin, &cos));
+        let (axis_sin, axis_cos) = axis_angle.sin_cos();
+        let (sin, cos) = theta.sin_cos();
+        // Compose Rz(phi), Rx(theta), Rz(-phi) once, outside the term loop.
+        // Subscripts name input/output Paulis: yx = xy, zx = -xz, zy = -yz.
+        let sin_squared = axis_sin.clone() * axis_sin.clone();
+        let cos_squared = axis_cos.clone() * axis_cos.clone();
+        let xx = cos_squared.clone() + sin_squared.clone() * cos.clone();
+        let yy = sin_squared + cos_squared * cos.clone();
+        let xy = axis_cos.clone() * axis_sin.clone() * (S::Coeff::one() - cos.clone());
+        let xz = axis_sin * sin.clone();
+        let yz = -(axis_cos * sin);
+        self.storage.branch_in_place(|key, coeff| {
+            if key.is_lost(qubit) {
+                return [None, None].into_iter().flatten();
+            }
+            let x = key.x_bit(qubit);
+            let z = key.z_bit(qubit);
+            // X/Y/Z each retain two branches, including exact zeros.
+            let (diagonal, first, second, [first_mask, second_mask]) = match (x, z) {
+                (true, false) => (&xx, xy.clone(), xz.clone(), [[false, true], [true, true]]),
+                (true, true) => (&yy, xy.clone(), yz.clone(), [[false, true], [true, false]]),
+                (false, true) => (
+                    &cos,
+                    -xz.clone(),
+                    -yz.clone(),
+                    [[true, true], [true, false]],
+                ),
+                (false, false) => return [None, None].into_iter().flatten(),
+            };
+            let first = coeff.clone() * first;
+            let second = coeff.clone() * second;
+            *coeff *= diagonal;
+            [
+                Some((key.toggled_bits(qubit, first_mask[0], first_mask[1]), first)),
+                Some((
+                    key.toggled_bits(qubit, second_mask[0], second_mask[1]),
+                    second,
+                )),
+            ]
+            .into_iter()
+            .flatten()
+        });
     }
 }
 

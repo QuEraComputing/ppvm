@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
+use hashbrown::{HashTable, hash_table::Entry};
 
 use ppvm_traits_2::{
-    Accumulate, Coefficient, IdentityBuildHasher, ImaginaryUnit, Indexable, KeyProduct, Multiply,
-    Pair, Retain, Scale, Support, TermBatch,
+    Accumulate, Coefficient, ImaginaryUnit, Indexable, KeyProduct, Multiply, Pair, Retain, Scale,
+    Support, TermBatch,
 };
 
 /// Allocation and reuse of sparse-sum storage.
@@ -19,18 +19,26 @@ pub trait StoreAlloc {
 
 /// Replace each key with a unique new key, optionally changing its coefficient.
 pub trait RekeyBijective: Support {
-    /// The callback may update the coefficient in place and returns the new key,
-    /// or `None` if the key is unchanged. Distinct keys must map to distinct keys.
+    /// The callback may update the coefficient in place and returns a replacement
+    /// key, or `None` to retain the original. Distinct keys must map to distinct keys.
     /// Zero coefficients remain stored; callers must preserve word widths.
     fn rekey_bijective(
         &mut self,
         transform: impl FnMut(&Self::Key, &mut Self::Coeff) -> Option<Self::Key>,
     );
+
+    /// Prefer keeping unchanged keys in their existing buckets. Backends may
+    /// fall back to a full rekey when that is faster.
+    fn rekey_bijective_partial(
+        &mut self,
+        transform: impl FnMut(&Self::Key, &mut Self::Coeff) -> Option<Self::Key>,
+    ) {
+        self.rekey_bijective(transform);
+    }
 }
 
 /// Negate selected coefficients without moving keys or rebuilding storage.
-/// Kept apart from [`UpdateCoefficients`]: Clifford `X`/`Y`/`Z` measured ~25%
-/// slower when routed through the general update closure.
+/// A separate hot loop keeps Clifford `X`/`Y`/`Z` sign updates specialized.
 pub trait SignFlipByKey: Support {
     /// Negate a coefficient exactly when `negate` returns true for its key.
     fn flip_sign_by_key(&mut self, negate: impl Fn(&Self::Key) -> bool);
@@ -54,10 +62,14 @@ pub trait BranchInPlace: Support {
 
 /// Hash-map storage whose keys supply their own structural digests.
 /// Exact-zero coefficients remain present until [`Accumulate::reduce`] is called.
+/// Construction and cloning preallocate an empty second table for bijective
+/// rekeys. The tables swap roles after each pass, retaining both allocations.
 #[derive(Debug)]
 pub struct HashMapStore<K, C> {
-    terms: HashMap<K, C, IdentityBuildHasher>,
-    // Empty between operations; buffers rekeyed or generated terms.
+    terms: HashTable<(K, C)>,
+    // Empty between operations; reused by swapping with `terms`.
+    auxiliary: HashTable<(K, C)>,
+    // Empty between operations; buffers partial rekeys or generated terms.
     buffer: Vec<(K, C)>,
 }
 
@@ -65,6 +77,7 @@ impl<K: Clone, C: Clone> Clone for HashMapStore<K, C> {
     fn clone(&self) -> Self {
         Self {
             terms: self.terms.clone(),
+            auxiliary: HashTable::with_capacity(self.terms.capacity()),
             buffer: Vec::new(),
         }
     }
@@ -73,13 +86,15 @@ impl<K: Clone, C: Clone> Clone for HashMapStore<K, C> {
 impl<K, C> StoreAlloc for HashMapStore<K, C> {
     fn with_capacity(capacity: usize) -> Self {
         Self {
-            terms: HashMap::with_capacity_and_hasher(capacity, IdentityBuildHasher),
+            terms: HashTable::with_capacity(capacity),
+            auxiliary: HashTable::with_capacity(capacity),
             buffer: Vec::new(),
         }
     }
 
     fn clear(&mut self) {
         self.terms.clear();
+        self.auxiliary.clear();
         self.buffer.clear();
     }
 }
@@ -99,15 +114,19 @@ where
 
     #[inline]
     fn get(&self, key: &K) -> Option<C> {
-        Support::get(&self.terms, key)
+        self.terms
+            .find(key.key_hash(), |(k, _)| k == key)
+            .map(|(_, c)| c.clone())
     }
 
     fn iter(&self) -> impl Iterator<Item = (K, C)> {
-        Support::iter(&self.terms)
+        self.terms
+            .iter()
+            .map(|(key, coeff)| (key.clone(), coeff.clone()))
     }
 
-    fn for_each_ref(&self, f: impl FnMut(&K, &C)) {
-        self.terms.for_each_ref(f);
+    fn for_each_ref(&self, mut f: impl FnMut(&K, &C)) {
+        self.terms.iter().for_each(|(key, coeff)| f(key, coeff));
     }
 }
 
@@ -117,16 +136,26 @@ where
     C: Coefficient,
 {
     fn accumulate_batch(&mut self, terms: &TermBatch<K, C>) {
-        self.terms.accumulate_batch(terms);
+        for (key, coeff) in terms.iter() {
+            self.accumulate(key.clone(), coeff.clone());
+        }
     }
 
-    #[inline]
+    #[inline(always)]
     fn accumulate(&mut self, key: K, coeff: C) {
-        self.terms.accumulate(key, coeff);
+        match self
+            .terms
+            .entry(key.key_hash(), |(k, _)| *k == key, |(k, _)| k.key_hash())
+        {
+            Entry::Occupied(mut entry) => entry.get_mut().1 += &coeff,
+            Entry::Vacant(entry) => {
+                entry.insert((key, coeff));
+            }
+        }
     }
 
     fn reduce(&mut self) {
-        self.terms.reduce();
+        self.terms.retain(|(_, coeff)| !coeff.is_zero());
     }
 }
 
@@ -136,7 +165,9 @@ where
     C: Coefficient,
 {
     fn scale(&mut self, scalar: &C) {
-        self.terms.scale(scalar);
+        for (_, coeff) in self.terms.iter_mut() {
+            *coeff *= scalar;
+        }
     }
 }
 
@@ -147,39 +178,110 @@ where
 {
 }
 
-/// Delegates to the map's product, which absorbs each key product's phase
-/// into its coefficient and leaves exact zeros stored.
+/// Absorbs each key product's phase into its coefficient, preserving exact zeros.
 impl<K, C> Multiply for HashMapStore<K, C>
 where
     K: Indexable + KeyProduct,
     C: ImaginaryUnit,
 {
     fn multiply_into(&self, other: &Self, acc: &mut Self) {
-        self.terms.multiply_into(&other.terms, &mut acc.terms);
+        for (p, a) in self.terms.iter() {
+            for (q, b) in other.terms.iter() {
+                let (key, phase) = p.key_mul(q);
+                let mut product = a.clone();
+                product *= b;
+                acc.accumulate(key, phase.apply(&product));
+            }
+        }
     }
 }
 
 impl<K: Indexable, C: Coefficient> Retain<K, C> for HashMapStore<K, C> {
     fn retain(&mut self, keep: impl Fn(&K, &C) -> bool) {
-        Retain::retain(&mut self.terms, keep);
+        self.terms.retain(|(key, coeff)| keep(key, coeff));
+    }
+}
+
+impl<K: Indexable, C: Coefficient> HashMapStore<K, C> {
+    #[inline(always)]
+    fn insert_bijective(table: &mut HashTable<(K, C)>, key: K, coeff: C) {
+        let hash = key.key_hash();
+        debug_assert!(
+            table.find(hash, |(k, _)| *k == key).is_none(),
+            "rekey must preserve distinct keys"
+        );
+        // Safe unique insertion skips equality probes; hash collisions remain valid.
+        table.insert_unique(hash, (key, coeff), |(k, _)| k.key_hash());
     }
 }
 
 impl<K: Indexable, C: Coefficient> RekeyBijective for HashMapStore<K, C> {
+    #[inline(always)]
     fn rekey_bijective(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<K>) {
-        let mut moved = std::mem::take(&mut self.buffer);
-        // Unchanged keys stay in place; only changed keys move to new buckets.
-        self.terms.retain(|key, coeff| match transform(key, coeff) {
-            None => true,
-            Some(new_key) => {
-                moved.push((new_key, coeff.clone()));
-                false
+        self.auxiliary.clear();
+        self.auxiliary
+            .reserve(self.terms.len(), |(key, _)| key.key_hash());
+        if C::PREFER_MOVED_REKEY {
+            // Transfer heap-backed coefficients without cloning their contents.
+            for (key, mut coeff) in self.terms.drain() {
+                let new_key = transform(&key, &mut coeff).unwrap_or(key);
+                Self::insert_bijective(&mut self.auxiliary, new_key, coeff);
             }
-        });
+        } else {
+            // A read-only traversal is faster for small numeric coefficients.
+            // Keep this as a for loop: an outlined iterator fold loses constant
+            // gate indices and slows single-gate rekeys.
+            for (key, coeff) in self.terms.iter() {
+                let mut coeff = coeff.clone();
+                let new_key = transform(key, &mut coeff).unwrap_or_else(|| key.clone());
+                Self::insert_bijective(&mut self.auxiliary, new_key, coeff);
+            }
+            self.terms.clear();
+        }
+        std::mem::swap(&mut self.terms, &mut self.auxiliary);
+    }
+
+    #[inline(always)]
+    fn rekey_bijective_partial(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<K>) {
+        // Measured crossover based on table payload capacity, not live term count.
+        const PARTIAL_REKEY_MAX_BYTES: usize = 4 * 1024 * 1024;
+        // Keep unchanged buckets in small tables; stream large tables to the spare.
+        // Heap-backed coefficients always move to avoid cloning their contents.
+        if C::PREFER_MOVED_REKEY
+            || self
+                .terms
+                .capacity()
+                .saturating_mul(std::mem::size_of::<(K, C)>())
+                > PARTIAL_REKEY_MAX_BYTES
+        {
+            self.rekey_bijective(transform);
+            return;
+        }
+        let mut moved = std::mem::take(&mut self.buffer);
+        let term_count = self.terms.len();
+        // Unchanged keys stay in place; only changed keys move to new buckets.
+        self.terms
+            .retain(|(key, coeff)| match transform(key, coeff) {
+                None => true,
+                Some(new_key) if new_key == *key => {
+                    // Equal keys have the same hash. Preserve replacement metadata
+                    // without moving the bucket or cloning its coefficient.
+                    *key = new_key;
+                    true
+                }
+                Some(new_key) => {
+                    if moved.is_empty() {
+                        // At most one move per original term; reserve once, but
+                        // allocate nothing when every key stays in place.
+                        moved.reserve(term_count);
+                    }
+                    moved.push((new_key, coeff.clone()));
+                    false
+                }
+            });
         // Bijectivity: a changed key cannot land on a key that stayed in place.
         for (key, coeff) in moved.drain(..) {
-            let replaced = self.terms.insert(key, coeff);
-            debug_assert!(replaced.is_none(), "rekey must preserve distinct keys");
+            Self::insert_bijective(&mut self.terms, key, coeff);
         }
         self.buffer = moved;
     }
@@ -187,7 +289,7 @@ impl<K: Indexable, C: Coefficient> RekeyBijective for HashMapStore<K, C> {
 
 impl<K: Indexable, C: Coefficient> SignFlipByKey for HashMapStore<K, C> {
     fn flip_sign_by_key(&mut self, negate: impl Fn(&K) -> bool) {
-        for (key, coeff) in &mut self.terms {
+        for (key, coeff) in self.terms.iter_mut() {
             if negate(key) {
                 coeff.mul_sign_assign(-1);
             }
@@ -196,8 +298,9 @@ impl<K: Indexable, C: Coefficient> SignFlipByKey for HashMapStore<K, C> {
 }
 
 impl<K: Indexable, C: Coefficient> UpdateCoefficients for HashMapStore<K, C> {
+    #[inline(always)]
     fn update_coefficients(&mut self, mut update: impl FnMut(&K, &mut C)) {
-        for (key, coeff) in &mut self.terms {
+        for (key, coeff) in self.terms.iter_mut() {
             update(key, coeff);
         }
     }
@@ -210,11 +313,13 @@ impl<K: Indexable, C: Coefficient> BranchInPlace for HashMapStore<K, C> {
         mut transform: impl FnMut(&K, &mut C) -> I,
     ) {
         let mut branches = std::mem::take(&mut self.buffer);
-        for (key, coeff) in &mut self.terms {
-            branches.extend(transform(key, coeff));
+        for (key, coeff) in self.terms.iter_mut() {
+            for branch in transform(key, coeff) {
+                branches.push(branch);
+            }
         }
         for (key, coeff) in branches.drain(..) {
-            self.terms.accumulate(key, coeff);
+            self.accumulate(key, coeff);
         }
         self.buffer = branches;
     }

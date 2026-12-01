@@ -44,6 +44,33 @@ fn trace_rejects_mismatched_widths() {
 }
 
 #[test]
+fn zero_state_readout_checks_all_packed_words_and_loss() {
+    use ppvm_pauli_sum_2::{HashMapStore, LossyPauliWord, Sum};
+    type WideSum = Sum<HashMapStore<LossyPauliWord<[u64; 2]>, f64>>;
+
+    for width in [0, 1, 63, 64, 65, 127, 128] {
+        let identity = "I".repeat(width);
+        let mut sum = WideSum::new(width);
+        sum += (identity.as_str(), 2.0);
+        let mut expected = 2.0;
+        for site in 0..width {
+            for (letter, coefficient) in [("X", 3.0), ("Y", 5.0), ("Z", 7.0), ("L", 11.0)] {
+                let mut word = identity.clone();
+                word.replace_range(site..site + 1, letter);
+                sum += (word.as_str(), coefficient);
+                if letter == "Z" {
+                    expected += coefficient;
+                }
+            }
+        }
+        let terms = sum.len();
+        assert_eq!(sum.trace(&Pattern::zero_state(width)), expected);
+        assert_eq!(sum.len(), terms, "readout must not mutate the sum");
+        assert_eq!(sum.trace(&vec![SiteSet::I; width].into()), 2.0);
+    }
+}
+
+#[test]
 fn basis_state_readout_matches_the_dense_diagonal() {
     let o = random_sum(3, 16, 11);
     let matrix = dense(&o);

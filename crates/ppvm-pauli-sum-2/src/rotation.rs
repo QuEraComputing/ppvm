@@ -28,8 +28,18 @@ where
             return;
         }
         let (sin, cos) = theta.sin_cos();
-        self.storage
-            .branch_in_place(|key, coeff| single_branch(key, coeff, axis, qubit, &sin, &cos));
+        let (anti, neg) = sign_masks(axis);
+        let [x, z] = axis.xz_bits();
+        self.storage.branch_in_place(|key, coeff| {
+            let code = key.pauli_code(qubit);
+            if key.is_lost(qubit) || anti >> code & 1 == 0 {
+                return None;
+            }
+            let mut branch = coeff.mul_sign(1 - 2 * (neg >> code & 1) as i8);
+            branch *= &sin;
+            *coeff *= &cos;
+            Some((key.toggled_bits(qubit, x, z), branch))
+        });
     }
 }
 
@@ -46,135 +56,28 @@ where
     S::Key: PauliBits + LossInfo,
     A: Angle<S::Coeff>,
 {
+    /// Every named two-qubit rotation (`rxx`, `ryy`, `rxz`, ...) takes this
+    /// trait-default path.
     #[inline]
     fn rotate_2(&mut self, axis_a: Pauli, axis_b: Pauli, a: usize, b: usize, theta: A) {
         self.check_pair(a, b);
         let (sin, cos) = theta.sin_cos();
+        let (anti, neg) = pair_masks(sign_masks(axis_a), sign_masks(axis_b));
+        let (bits_a, bits_b) = (axis_a.xz_bits(), axis_b.xz_bits());
         self.storage.branch_in_place(|key, coeff| {
-            // A lost site drops out, leaving a single-qubit rotation on the survivor.
-            let axis_a = if key.is_lost(a) { Pauli::I } else { axis_a };
-            let axis_b = if key.is_lost(b) { Pauli::I } else { axis_b };
-            pair_branch(key, coeff, [axis_a, axis_b], [a, b], &sin, &cos)
-        });
-    }
-
-    // Equal-axis rotations keep specialized passes for constant masks and phases.
-    #[inline]
-    fn rxx(&mut self, a: usize, b: usize, theta: A) {
-        self.check_pair(a, b);
-        let (sin, cos) = theta.sin_cos();
-        self.storage.branch_in_place(|key, coeff| {
-            if key.is_lost(a) {
-                return single_branch(key, coeff, Pauli::X, b, &sin, &cos);
-            }
-            if key.is_lost(b) {
-                return single_branch(key, coeff, Pauli::X, a, &sin, &cos);
-            }
-            let za = key.z_bit(a);
-            let zb = key.z_bit(b);
-            if za == zb {
+            // A lost site acts as `I`: it drops out, leaving a rotation on the
+            // survivor.
+            let (keep_a, keep_b) = (!key.is_lost(a), !key.is_lost(b));
+            let code = (keep_a as u8 * key.pauli_code(a)) | (keep_b as u8 * key.pauli_code(b)) << 2;
+            if anti >> code & 1 == 0 {
                 return None;
             }
-            let xa = key.x_bit(a);
-            let xb = key.x_bit(b);
-            let x_anti = if za { xa } else { xb };
-            let sign = if x_anti { -1 } else { 1 };
-            let branch = coeff.clone() * sin.mul_sign(sign);
+            let mut branch = coeff.mul_sign(1 - 2 * (neg >> code & 1) as i8);
+            branch *= &sin;
             *coeff *= &cos;
-            Some((
-                key.toggled_bits2(a, [true, false], b, [true, false]),
-                branch,
-            ))
+            let (toggle_a, toggle_b) = (bits_a.map(|t| t & keep_a), bits_b.map(|t| t & keep_b));
+            Some((key.toggled_bits2(a, toggle_a, b, toggle_b), branch))
         });
-    }
-
-    #[inline]
-    fn ryy(&mut self, a: usize, b: usize, theta: A) {
-        self.check_pair(a, b);
-        let (sin, cos) = theta.sin_cos();
-        self.storage.branch_in_place(|key, coeff| {
-            if key.is_lost(a) {
-                return single_branch(key, coeff, Pauli::Y, b, &sin, &cos);
-            }
-            if key.is_lost(b) {
-                return single_branch(key, coeff, Pauli::Y, a, &sin, &cos);
-            }
-            let code_a = key.pauli_code(a);
-            let code_b = key.pauli_code(b);
-            // Indexed by code_a + 4*code_b, with codes I/X/Z/Y. Zero marks
-            // commuting pairs; +/-1 is the sign of i*YY*word otherwise.
-            const YY_SIGNS: [i8; 16] = [0, 1, -1, 0, 1, 0, 0, 1, -1, 0, 0, -1, 0, 1, -1, 0];
-            let sign = YY_SIGNS[(code_a | (code_b << 2)) as usize];
-            if sign == 0 {
-                return None;
-            }
-            let branch = coeff.clone() * sin.mul_sign(sign);
-            *coeff *= &cos;
-            Some((key.toggled_bits2(a, [true, true], b, [true, true]), branch))
-        });
-    }
-
-    #[inline]
-    fn rzz(&mut self, a: usize, b: usize, theta: A) {
-        self.check_pair(a, b);
-        let (sin, cos) = theta.sin_cos();
-        self.storage.branch_in_place(|key, coeff| {
-            if key.is_lost(a) {
-                return single_branch(key, coeff, Pauli::Z, b, &sin, &cos);
-            }
-            if key.is_lost(b) {
-                return single_branch(key, coeff, Pauli::Z, a, &sin, &cos);
-            }
-            let xa = key.x_bit(a);
-            let xb = key.x_bit(b);
-            if xa == xb {
-                return None;
-            }
-            let za = key.z_bit(a);
-            let zb = key.z_bit(b);
-            let z_anti = if xa { za } else { zb };
-            let sign = if z_anti { 1 } else { -1 };
-            let branch = coeff.clone() * sin.mul_sign(sign);
-            *coeff *= &cos;
-            Some((
-                key.toggled_bits2(a, [false, true], b, [false, true]),
-                branch,
-            ))
-        });
-    }
-}
-
-/// Branch generated by a two-site rotation; lost sites must already map to `I`.
-/// Mask-based (no early return per lost site), which is faster on lossy words.
-#[inline]
-fn pair_branch<W: PauliBits + Clone, C: Coefficient>(
-    key: &W,
-    coeff: &mut C,
-    [axis_a, axis_b]: [Pauli; 2],
-    [a, b]: [usize; 2],
-    sin: &C,
-    cos: &C,
-) -> Option<(W, C)> {
-    let (mask_a, anti_a, negative_a) = local_product(axis_a, key.x_bit(a), key.z_bit(a));
-    let (mask_b, anti_b, negative_b) = local_product(axis_b, key.x_bit(b), key.z_bit(b));
-    if anti_a == anti_b {
-        return None;
-    }
-    // Exactly one local product anticommutes; the other has phase +1.
-    let negative = if anti_a { negative_a } else { negative_b };
-    let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
-    *coeff *= cos;
-    Some((key.toggled_bits2(a, mask_a, b, mask_b), branch))
-}
-
-/// Generator mask, anticommutation, and sign of i * axis * word (when anticommuting).
-#[inline]
-fn local_product(axis: Pauli, x: bool, z: bool) -> ([bool; 2], bool, bool) {
-    match axis {
-        Pauli::I => ([false, false], false, false),
-        Pauli::X => ([true, false], z, x),
-        Pauli::Y => ([true, true], x != z, z),
-        Pauli::Z => ([false, true], x, !z),
     }
 }
 
@@ -276,58 +179,65 @@ where
         // |1><1| ⊗ X = (IX - ZX)/2. Skip lost controls in both passes
         // instead of creating branches that only cancel after the second pass.
         let (sin, cos) = (theta * 0.5).sin_cos();
+        let (x_anti, x_neg) = sign_masks(Pauli::X);
         self.storage.branch_in_place(|key, coeff| {
-            if key.is_lost(control) {
+            let code = key.pauli_code(target);
+            if key.is_lost(control) || key.is_lost(target) || x_anti >> code & 1 == 0 {
                 return None;
             }
-            single_branch(key, coeff, Pauli::X, target, &sin, &cos)
+            let mut branch = coeff.mul_sign(1 - 2 * (x_neg >> code & 1) as i8);
+            branch *= &sin;
+            *coeff *= &cos;
+            Some((key.toggled_bits(target, true, false), branch))
         });
+        // The second pass rotates with the opposite sign.
         let sin = -sin;
+        let (anti, neg) = pair_masks(sign_masks(Pauli::Z), (x_anti, x_neg));
+        let (z, x) = (Pauli::Z.xz_bits(), Pauli::X.xz_bits());
         self.storage.branch_in_place(|key, coeff| {
             if key.is_lost(control) {
                 return None;
             }
-            // A lost target drops out, leaving Rz on the control.
-            let axis_t = if key.is_lost(target) {
-                Pauli::I
-            } else {
-                Pauli::X
-            };
-            pair_branch(
-                key,
-                coeff,
-                [Pauli::Z, axis_t],
-                [control, target],
-                &sin,
-                &cos,
-            )
+            // A lost target acts as `I`, leaving Rz on the control.
+            let keep_target = !key.is_lost(target);
+            let code = key.pauli_code(control) | (keep_target as u8 * key.pauli_code(target)) << 2;
+            if anti >> code & 1 == 0 {
+                return None;
+            }
+            let mut branch = coeff.mul_sign(1 - 2 * (neg >> code & 1) as i8);
+            branch *= &sin;
+            *coeff *= &cos;
+            let toggle_target = x.map(|t| t & keep_target);
+            Some((key.toggled_bits2(control, z, target, toggle_target), branch))
         });
     }
 }
 
-// Branch generated by a single-qubit rotation.
-#[inline]
-fn single_branch<W: PauliBits + LossInfo + Clone, C: Coefficient>(
-    key: &W,
-    coeff: &mut C,
-    axis: Pauli,
-    qubit: usize,
-    sin: &C,
-    cos: &C,
-) -> Option<(W, C)> {
-    if key.is_lost(qubit) {
-        return None;
-    }
-    let x = key.x_bit(qubit);
-    let z = key.z_bit(qubit);
-    // Heisenberg conjugation: Rx sends Z to cos(theta) Z + sin(theta) Y.
-    let (toggle_x, toggle_z, negative) = match axis {
-        Pauli::X if z => (true, false, x),
-        Pauli::Y if x != z => (true, true, z),
-        Pauli::Z if x => (false, true, !z),
-        _ => return None,
-    };
-    let branch = coeff.clone() * sin.mul_sign(if negative { -1 } else { 1 });
-    *coeff *= cos;
-    Some((key.toggled_bits(qubit, toggle_x, toggle_z), branch))
+/// Branch masks of a rotation about `axis`, one bit per packed site code
+/// (`0=I, 1=X, 2=Z, 3=Y`): `anti` marks the codes that anticommute with
+/// `axis`, and `neg` those among them for which `-i * site * axis` is negative.
+#[inline(always)]
+fn sign_masks(axis: Pauli) -> (u16, u16) {
+    // Codes with an x bit (X, Y) and with a z bit (Z, Y).
+    const X: u16 = 0b1010;
+    const Z: u16 = 0b1100;
+    // Broadcast the axis bits to all-ones or zero.
+    let [ax, az] = axis.xz_bits().map(|bit| (bit as u16).wrapping_neg());
+    let anti = (X & az) ^ (Z & ax);
+    // -i * site * axis is negative exactly when the axis follows the site in
+    // the cycle X -> Z -> Y -> X; the successor of (x, z) is (z, x ^ z).
+    let neg = anti & !(ax ^ Z) & !(az ^ X ^ Z);
+    (anti, neg)
+}
+
+/// Branch masks of a two-site rotation, indexed by `code_a | code_b << 2`. The
+/// pair anticommutes when exactly one site does; the commuting site is `I` or
+/// equals its axis, so it contributes phase `+1`.
+#[inline(always)]
+fn pair_masks((anti_a, neg_a): (u16, u16), (anti_b, neg_b): (u16, u16)) -> (u16, u16) {
+    // Site a indexes within a nibble, site b selects the nibble.
+    let repeat = |mask: u16| mask * 0x1111;
+    let spread = |mask: u16| -> u16 { (0..4).map(|c| (mask >> c & 1) * (0xF << (4 * c))).sum() };
+    let anti = repeat(anti_a) ^ spread(anti_b);
+    (anti, anti & (repeat(neg_a) | spread(neg_b)))
 }

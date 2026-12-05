@@ -5,5 +5,6 @@ mod clifford;
 mod reset;
 mod rot1;
 mod rot2;
+mod rot_pauli;
 mod tgate;
 mod u3;

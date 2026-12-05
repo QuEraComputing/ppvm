@@ -11,7 +11,7 @@ mod active_dormant;
 
 use num_complex::Complex64;
 
-use crate::VirtualView;
+use crate::{RowRef, VirtualView};
 
 pub use active_dormant::{ActiveDormant, ActiveState, AxisPauli, DenseState, RotationCollapse};
 
@@ -33,6 +33,9 @@ pub trait VirtualState: Clone {
         false
     }
 
+    /// `χ ← c·χ`.
+    fn scale(&mut self, c: Complex64);
+
     /// `χ ← (a·I + b·O) χ` with `O = C⁻¹ (∏ Z_q) C` over `qubits`.
     fn rotate(&mut self, t: &mut VirtualView<'_>, qubits: &[usize], a: Complex64, b: Complex64);
 
@@ -43,4 +46,21 @@ pub trait VirtualState: Clone {
     /// Project onto outcome `m` of `Z_q` and renormalize. The outcome must have
     /// nonzero weight.
     fn collapse(&mut self, t: &mut VirtualView<'_>, q: usize, m: bool);
+
+    /// `⟨χ| O |χ⟩ / ⟨χ|χ⟩` for a Hermitian Pauli string `O` on the virtual
+    /// qubits, e.g. `O = C⁻¹ P C` for the expectation of `P` in `|ψ⟩`.
+    fn expectation(&self, o: RowRef<'_>) -> f64;
+
+    /// Cap the number of active virtual qubits (`None`: no cap beyond the
+    /// representation's own). A rotation that would need more is not applied
+    /// and sets [`limit_exceeded`](Self::limit_exceeded) instead. Representations
+    /// without active qubits ignore it.
+    fn set_max_active(&mut self, _limit: Option<usize>) {}
+
+    /// Whether a rotation was skipped because of
+    /// [`set_max_active`](Self::set_max_active); the state is then not the
+    /// simulated circuit's. Sticky.
+    fn limit_exceeded(&self) -> bool {
+        false
+    }
 }

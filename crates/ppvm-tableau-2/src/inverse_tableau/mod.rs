@@ -13,6 +13,7 @@
 //! - `virtual_gates`: changes of basis `C ← C·V`, which rewrite columns.
 //! - `measure`: Z measurement and reset of the stabilizer state.
 //! - `transposed`: a column-major copy for batches of changes of basis.
+//! - `synthesis`: `C` as elementary gates, applied to a dense vector.
 //! - `view`: [`VirtualView`], the virtual side handed to a virtual state.
 //!
 //! Where rows sit in the arena is decided only in `data`: by `offsets` (used
@@ -22,6 +23,7 @@ mod bitword;
 mod data;
 mod measure;
 mod physical_gates;
+mod synthesis;
 #[cfg(test)]
 mod test_support;
 mod transposed;

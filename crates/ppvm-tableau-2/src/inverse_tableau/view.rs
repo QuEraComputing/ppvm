@@ -4,6 +4,7 @@
 //! [`VirtualView`]: the part of the tableau a virtual state may use.
 
 use ppvm_pauli_kernels::row_product;
+use ppvm_traits_2::Pauli;
 
 use super::bitword::{BITWORD_BITS, BitWord, ZERO, bit_position, get_bit, mask_if};
 use super::{InverseTableau, RowRef};
@@ -134,5 +135,45 @@ impl VirtualView<'_> {
     /// See [`InverseTableau::collapse_dormant`].
     pub fn collapse_dormant(&mut self, q: usize, active: &QubitMask, m: bool) {
         self.t.collapse_dormant(q, active, m);
+    }
+}
+
+impl InverseTableau {
+    /// `C⁻¹ P C` for the Pauli string `P = ⊗ P_q` over `factors`, whose qubits
+    /// must be distinct (`Pauli::I` factors are skipped). With `Y = i·X·Z`,
+    /// `C⁻¹ Y_q C = i · ix_q · iz_q`, so the result is a product of rows; it is
+    /// Hermitian, with sign ±1.
+    pub fn conjugate(&self, factors: &[(Pauli, usize)]) -> OwnedRow {
+        let (mut x, mut z) = (vec![ZERO; self.stride], vec![ZERO; self.stride]);
+        let mut phase = 0u8;
+        let mut times = |r: RowRef<'_>, x: &mut [BitWord], z: &mut [BitWord]| {
+            let k = row_product(x, z, r.x, r.z) + 2 * u8::from(r.negative);
+            phase = phase.wrapping_add(k);
+        };
+        let mut ys = 0u8;
+        for (i, &(axis, q)) in factors.iter().enumerate() {
+            assert!(q < self.n, "qubit {q} out of range");
+            assert!(
+                axis == Pauli::I || !factors[..i].iter().any(|&(a, r)| r == q && a != Pauli::I),
+                "qubit {q} repeated in a Pauli product"
+            );
+            match axis {
+                Pauli::I => {}
+                Pauli::X => times(self.ix(q), &mut x, &mut z),
+                Pauli::Z => times(self.iz(q), &mut x, &mut z),
+                Pauli::Y => {
+                    times(self.ix(q), &mut x, &mut z);
+                    times(self.iz(q), &mut x, &mut z);
+                    ys = ys.wrapping_add(1);
+                }
+            }
+        }
+        let phase = phase.wrapping_add(ys);
+        debug_assert_eq!(phase % 2, 0, "a Pauli string conjugates to a Hermitian one");
+        OwnedRow {
+            x,
+            z,
+            negative: phase % 4 == 2,
+        }
     }
 }

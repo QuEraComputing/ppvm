@@ -8,12 +8,15 @@
 //! - `measure`: Z measurement.
 //! - `loss`: loss and leakage channels.
 //! - `noise`: Pauli and depolarizing channels.
+//! - `query`: expectation values, probabilities, postselection, state vector.
 
 mod data;
 mod gates;
 mod loss;
 mod measure;
 mod noise;
+mod query;
 mod status;
 
 pub use data::GeneralizedTableau;
+pub use query::IMPOSSIBLE_PROBABILITY;

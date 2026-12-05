@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 
@@ -104,9 +106,50 @@ impl<V: VirtualState> GeneralizedTableau<V> {
     }
 
     /// `exp(−i θ/2 ∏ Z_q) = cos(θ/2)·I − i sin(θ/2)·∏ Z_q`.
+    ///
+    /// A Clifford angle (a multiple of π/2, see [`quarter_turns`]) is applied as
+    /// a Clifford on the tableau, so it never activates a virtual qubit.
     pub(super) fn rz_product(&mut self, qubits: &[usize], theta: f64) {
+        if let Some(k) = quarter_turns(theta) {
+            self.rz_product_clifford(qubits, k);
+            return;
+        }
         let (s, c) = (theta / 2.0).sin_cos();
         self.rotate_z(qubits, Complex64::new(c, 0.0), Complex64::new(0.0, -s));
+    }
+
+    /// `exp(−i kπ/4 ∏ Z_q) = e^{−ikπ/4} · S_Pᵏ`, where `S_P = diag(1, i)` acts on
+    /// the parity `P` of `qubits`. `S_Pᵏ` goes to the tableau (CX gathers the
+    /// parity onto the last qubit, `S`, `Z` or `S†` phases it, CX scatters it
+    /// back), and the phase `e^{−ikπ/4}` to `|χ⟩`, as the non-Clifford path
+    /// would. Inactive qubits are dropped, as in [`rotate_z`](Self::rotate_z).
+    fn rz_product_clifford(&mut self, qubits: &[usize], k: i64) {
+        let live: Vec<usize> = qubits
+            .iter()
+            .copied()
+            .filter(|&q| !self.is_inactive(q))
+            .collect();
+        if live.is_empty() && !qubits.is_empty() {
+            return;
+        }
+        if let Some((&last, rest)) = live.split_last() {
+            let r = k.rem_euclid(4);
+            if r != 0 {
+                for &q in rest {
+                    self.cnot(q, last);
+                }
+                match r {
+                    1 => self.s(last),
+                    2 => self.z(last),
+                    _ => self.s_dag(last),
+                }
+                for &q in rest.iter().rev() {
+                    self.cnot(q, last);
+                }
+            }
+        }
+        let phase = Complex64::from_polar(1.0, -(k.rem_euclid(8) as f64) * FRAC_PI_4);
+        self.state.scale(phase);
     }
 
     /// Map `axis` on `q` to `Z`: apply `W` with `W·axis·W† = Z`.
@@ -132,4 +175,17 @@ impl<V: VirtualState> GeneralizedTableau<V> {
             Pauli::Z | Pauli::I => {}
         }
     }
+}
+
+/// Rotation angles within this many quarter turns of a multiple of π/2 are
+/// applied as Cliffords. Absorbs rounding (e.g. from `θ = π/2` computed as a
+/// product); a deliberate over-rotation smaller than this is treated as the
+/// Clifford.
+pub(super) const CLIFFORD_ANGLE_TOLERANCE: f64 = 1e-12;
+
+/// `θ / (π/2)` when it is an integer up to [`CLIFFORD_ANGLE_TOLERANCE`].
+pub(super) fn quarter_turns(theta: f64) -> Option<i64> {
+    let q = theta / FRAC_PI_2;
+    let r = q.round();
+    (r.abs() < 1e15 && (q - r).abs() <= CLIFFORD_ANGLE_TOLERANCE).then_some(r as i64)
 }

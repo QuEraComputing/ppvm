@@ -36,6 +36,10 @@ pub struct ActiveDormant<S: ActiveState> {
     /// The qubits of `active`, for word-wise classification.
     mask: QubitMask,
     phi: S,
+    /// Cap on `active.len()`, see [`VirtualState::set_max_active`].
+    max_active: Option<usize>,
+    /// Whether a rotation was skipped because of `max_active`.
+    limit_exceeded: bool,
 }
 
 /// How `O = C⁻¹ Z_q C` acts on `|φ⟩ ⊗ |0…0⟩`.
@@ -112,11 +116,18 @@ impl<S: ActiveState + Default> VirtualState for ActiveDormant<S> {
             active: Vec::new(),
             mask: QubitMask::new(num_qubits),
             phi: S::default(),
+            max_active: None,
+            limit_exceeded: false,
         }
     }
 
     fn is_zero(&self) -> bool {
         self.active.is_empty()
+    }
+
+    fn scale(&mut self, c: Complex64) {
+        self.phi
+            .rotate(AxisPauli { x: 0, z: 0 }, c, Complex64::new(0.0, 0.0));
     }
 
     /// Localization: if `O` has X/Y on dormant qubits, CX from the lowest of
@@ -127,6 +138,10 @@ impl<S: ActiveState + Default> VirtualState for ActiveDormant<S> {
         let mut o = t.iz_product(qubits);
         let dormant_x: Vec<usize> = o.row().x_outside(&self.mask).collect();
         if let Some((&pivot, rest)) = dormant_x.split_first() {
+            if self.max_active.is_some_and(|m| self.active.len() >= m) {
+                self.limit_exceeded = true;
+                return;
+            }
             t.fan_out(pivot, rest, &[], |x, z| ([x, z], false));
             assert!(self.active.len() < 64, "at most 64 active axes");
             self.active.push(pivot);
@@ -155,6 +170,34 @@ impl<S: ActiveState + Default> VirtualState for ActiveDormant<S> {
                 }
             }
         }
+    }
+
+    /// Zero with an X/Y on a dormant qubit (it is in `|0⟩`), `±1` when `O` is
+    /// trivial on the active axes, else `±⟨φ|P|φ⟩` from the branch weights.
+    fn expectation(&self, o: RowRef<'_>) -> f64 {
+        match self.classify(o) {
+            Case::DormantPivot => 0.0,
+            Case::Deterministic { outcome } => {
+                if outcome {
+                    -1.0
+                } else {
+                    1.0
+                }
+            }
+            Case::Active { p, negative } => {
+                let [plus, minus] = self.phi.branch_weights(p);
+                let e = (plus - minus) / (plus + minus);
+                if negative { -e } else { e }
+            }
+        }
+    }
+
+    fn set_max_active(&mut self, limit: Option<usize>) {
+        self.max_active = limit;
+    }
+
+    fn limit_exceeded(&self) -> bool {
+        self.limit_exceeded
     }
 
     /// The active case measures `P` with outcome `m ⊕ negative`, changes basis

@@ -75,6 +75,34 @@ impl InverseTableau {
         t
     }
 
+    /// The Clifford `C` whose inverse has the given rows: `rows[q]` is
+    /// `ix_q = C⁻¹ X_q C` and `rows[n + q]` is `iz_q = C⁻¹ Z_q C`, each as its X
+    /// bits, Z bits and sign (set = −). The rows must be Hermitian Pauli strings
+    /// with the commutation relations of `X_q`, `Z_q`; this is not checked.
+    pub fn from_rows(n: usize, rows: &[(Vec<bool>, Vec<bool>, bool)]) -> Self {
+        assert_eq!(rows.len(), 2 * n, "need 2n rows");
+        let stride = n.div_ceil(BITWORD_BITS);
+        let mut t = Self {
+            n,
+            stride,
+            words: vec![ZERO; 4 * n * stride],
+            signs: vec![ZERO; (2 * n).div_ceil(BITWORD_BITS)],
+        };
+        for (r, (x, z, negative)) in rows.iter().enumerate() {
+            let (xa, za) = (t.x_at(r), t.z_at(r));
+            for q in (0..n).filter(|&q| x[q]) {
+                flip_bit(&mut t.words[xa..], q);
+            }
+            for q in (0..n).filter(|&q| z[q]) {
+                flip_bit(&mut t.words[za..], q);
+            }
+            if *negative {
+                t.flip_sign(r);
+            }
+        }
+        t
+    }
+
     pub fn num_qubits(&self) -> usize {
         self.n
     }

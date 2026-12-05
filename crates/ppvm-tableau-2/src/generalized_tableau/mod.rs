@@ -10,6 +10,8 @@
 //! - `noise`: Pauli and depolarizing channels.
 //! - `query`: expectation values, probabilities, postselection, state vector.
 //! - `phase`: optional global phase tracking.
+//! - `subsystem`: statistics of a few qubits (distributions, density matrices,
+//!   conditional kets).
 
 mod data;
 mod gates;
@@ -19,6 +21,8 @@ mod noise;
 mod phase;
 mod query;
 mod status;
+mod subsystem;
 
 pub use data::GeneralizedTableau;
 pub use query::IMPOSSIBLE_PROBABILITY;
+pub use subsystem::ConditionalKet;

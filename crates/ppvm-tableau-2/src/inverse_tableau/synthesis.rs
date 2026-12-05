@@ -16,6 +16,8 @@ enum Gate {
     S(usize),
     SDag(usize),
     SqrtX(usize),
+    /// Only in inverted sequences (see `apply_inverse_to`).
+    SqrtXDag(usize),
     Cx(usize, usize),
     Swap(usize, usize),
 }
@@ -50,6 +52,38 @@ impl InverseTableau {
         }
     }
 
+    /// `v ← C⁻¹ v`, up to a global phase, like [`apply_to`](Self::apply_to):
+    /// `C⁻¹ = g_1† ⋯ g_m† R`, so `R` applies first and `g_1†` last.
+    pub fn apply_inverse_to(&self, v: &mut [Complex64]) {
+        assert_eq!(v.len(), 1usize << self.n, "vector length must be 2^n");
+        let (gates, x_flips, z_flips) = self.synthesize();
+        for q in 0..self.n {
+            let bit = 1usize << q;
+            // R = X^x Z^z on each qubit; up to phase, its inverse is Z^z X^x.
+            if x_flips[q] {
+                for i in (0..v.len()).filter(|i| i & bit == 0) {
+                    v.swap(i, i | bit);
+                }
+            }
+            if z_flips[q] {
+                v.iter_mut()
+                    .enumerate()
+                    .filter(|(i, _)| i & bit != 0)
+                    .for_each(|(_, a)| *a = -*a);
+            }
+        }
+        for &g in gates.iter().rev() {
+            let inverse = match g {
+                Gate::S(q) => Gate::SDag(q),
+                Gate::SDag(q) => Gate::S(q),
+                Gate::SqrtX(q) => Gate::SqrtXDag(q),
+                Gate::SqrtXDag(q) => Gate::SqrtX(q),
+                g => g,
+            };
+            apply_gate(v, inverse);
+        }
+    }
+
     /// Gates `g_1 … g_m` with `g_m ⋯ g_1 C⁻¹ = R`, and `R = ∏ X^x Z^z` as the
     /// qubits where it has an X (`x`) and a Z (`z`) factor.
     fn synthesize(&self) -> (Vec<Gate>, Vec<bool>, Vec<bool>) {
@@ -64,6 +98,7 @@ impl InverseTableau {
                 Gate::S(q) => t.change_basis1(q, heisenberg::s_dag),
                 Gate::SDag(q) => t.change_basis1(q, heisenberg::s),
                 Gate::SqrtX(q) => t.change_basis1(q, heisenberg::sqrt_x_dag),
+                Gate::SqrtXDag(_) => unreachable!("synthesis emits no SqrtXDag"),
                 Gate::Cx(c, x) => t.change_basis2(c, x, heisenberg::cnot),
                 Gate::Swap(a, b) => {
                     t.change_basis2(a, b, heisenberg::cnot);
@@ -153,6 +188,10 @@ fn apply_gate(v: &mut [Complex64], g: Gate) {
         Gate::SqrtX(q) => {
             let (p, m) = (Complex64::new(0.5, 0.5), Complex64::new(0.5, -0.5));
             one_qubit(v, q, [[p, m], [m, p]]);
+        }
+        Gate::SqrtXDag(q) => {
+            let (p, m) = (Complex64::new(0.5, 0.5), Complex64::new(0.5, -0.5));
+            one_qubit(v, q, [[m, p], [p, m]]);
         }
         Gate::Cx(c, t) => {
             let (cb, tb) = (1usize << c, 1usize << t);

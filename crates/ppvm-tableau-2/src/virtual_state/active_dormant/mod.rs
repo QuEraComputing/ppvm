@@ -25,6 +25,10 @@ pub use axis::{AxisPauli, RotationCollapse};
 pub use dense::DenseState;
 pub use state::ActiveState;
 
+/// Relative branch weight below which [`VirtualState::trim`] treats an active
+/// axis as an eigenstate: rounding residue of exact eigenstates is of order ε².
+pub const TRIM_TOLERANCE: f64 = 1e-20;
+
 /// `|χ⟩ = |φ⟩ ⊗ |0…0⟩`: amplitudes only for the active virtual qubits.
 ///
 /// Non-Clifford gates activate virtual qubits (localization), and measurements
@@ -190,6 +194,47 @@ impl<S: ActiveState + Default> VirtualState for ActiveDormant<S> {
                 if negative { -e } else { e }
             }
         }
+    }
+
+    /// For each active axis, if one branch of `Z`, `X` or `Y` on that axis alone
+    /// has (relative) weight at most [`TRIM_TOLERANCE`], the axis is in the
+    /// other branch's eigenstate, unentangled: the active collapse onto that
+    /// branch leaves `|ψ⟩` unchanged and retires the axis.
+    fn trim(&mut self, t: &mut VirtualView<'_>) -> usize {
+        let mut retired = 0;
+        let mut j = self.active.len();
+        while j > 0 {
+            j -= 1;
+            for p in [
+                AxisPauli { x: 0, z: 1 << j },
+                AxisPauli { x: 1 << j, z: 0 },
+                AxisPauli {
+                    x: 1 << j,
+                    z: 1 << j,
+                },
+            ] {
+                let [plus, minus] = self.phi.branch_weights(p);
+                let total = plus + minus;
+                let m = if minus <= TRIM_TOLERANCE * total {
+                    false
+                } else if plus <= TRIM_TOLERANCE * total {
+                    true
+                } else {
+                    continue;
+                };
+                let v = RotationCollapse::collapse(p, m);
+                v.apply_gates(&mut OnAxes {
+                    t,
+                    active: &self.active,
+                });
+                self.phi.collapse(p, m, &v);
+                let gone = self.active.remove(v.pivot);
+                self.mask.set(gone, false);
+                retired += 1;
+                break;
+            }
+        }
+        retired
     }
 
     fn set_max_active(&mut self, limit: Option<usize>) {

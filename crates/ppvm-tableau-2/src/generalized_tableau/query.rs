@@ -46,6 +46,15 @@ impl<V: VirtualState> GeneralizedTableau<V> {
         p
     }
 
+    /// Retire active virtual qubits that have become unentangled eigenstates of
+    /// X, Y or Z (e.g. ancillas restored to `|0⟩` or `|+⟩` after a non-Clifford
+    /// sequence), so later operations stop paying for them. `|ψ⟩` is unchanged.
+    /// Returns how many were retired. Costs `O(k 2^k)` for `k` active qubits.
+    pub fn trim_active(&mut self) -> usize {
+        let mut view = self.tableau.virtual_view();
+        self.state.trim(&mut view)
+    }
+
     /// Cap the number of active virtual qubits, i.e. the memory of the virtual
     /// state (`2^k` amplitudes for `k` active qubits). A rotation that needs
     /// more is skipped and [`active_limit_exceeded`](Self::active_limit_exceeded)

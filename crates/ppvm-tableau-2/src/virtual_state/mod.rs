@@ -13,7 +13,9 @@ use num_complex::Complex64;
 
 use crate::{RowRef, VirtualView};
 
-pub use active_dormant::{ActiveDormant, ActiveState, AxisPauli, DenseState, RotationCollapse};
+pub use active_dormant::{
+    ActiveDormant, ActiveState, AxisPauli, DenseState, RotationCollapse, TRIM_TOLERANCE,
+};
 
 /// The `2ⁿ`-dimensional state `|χ⟩` of the `n` virtual qubits, in a
 /// representation of the implementor's choice.
@@ -50,6 +52,14 @@ pub trait VirtualState: Clone {
     /// `⟨χ| O |χ⟩ / ⟨χ|χ⟩` for a Hermitian Pauli string `O` on the virtual
     /// qubits, e.g. `O = C⁻¹ P C` for the expectation of `P` in `|ψ⟩`.
     fn expectation(&self, o: RowRef<'_>) -> f64;
+
+    /// Return active virtual qubits that are disentangled from the rest and in
+    /// an eigenstate of X, Y or Z to the dormant `|0⟩`, changing basis so that
+    /// `|ψ⟩` is unchanged. Returns how many were retired. Representations
+    /// without active qubits retire none.
+    fn trim(&mut self, _t: &mut VirtualView<'_>) -> usize {
+        0
+    }
 
     /// Cap the number of active virtual qubits (`None`: no cap beyond the
     /// representation's own). A rotation that would need more is not applied

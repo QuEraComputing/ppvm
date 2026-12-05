@@ -171,7 +171,11 @@ fn random_step(s: &mut Sim, r: &mut Reference, rng: &mut Rng, n: usize, clifford
     let theta = if rng.next().is_multiple_of(3) {
         // A Clifford angle, sometimes with rounding.
         (rng.next() % 9) as f64 * std::f64::consts::FRAC_PI_2 - 2.0 * std::f64::consts::PI
-            + if rng.next().is_multiple_of(2) { 1e-14 } else { 0.0 }
+            + if rng.next().is_multiple_of(2) {
+                1e-14
+            } else {
+                0.0
+            }
     } else {
         rng.angle()
     };
@@ -398,4 +402,114 @@ fn active_qubit_limit_skips_and_reports() {
     // Rotations within the active span still apply.
     s.t(0);
     assert_eq!(s.state().active().len(), 1);
+}
+
+/// CCX from Cliffords and T gates (Nielsen & Chuang 4.9).
+fn toffoli(s: &mut Sim, r: &mut Reference, a: usize, b: usize, t: usize) {
+    let tg = |s: &mut Sim, r: &mut Reference, q: usize, dag: bool| {
+        if dag {
+            s.t_dag(q);
+            r.one(
+                q,
+                [
+                    [c(1.0, 0.0), c(0.0, 0.0)],
+                    [
+                        c(0.0, 0.0),
+                        C::from_polar(1.0, -std::f64::consts::FRAC_PI_4),
+                    ],
+                ],
+            );
+        } else {
+            s.t(q);
+            r.one(q, gate_matrix(5));
+        }
+    };
+    let cx = |s: &mut Sim, r: &mut Reference, x: usize, y: usize| {
+        s.cnot(x, y);
+        r.cx(x, y);
+    };
+    s.h(t);
+    r.one(t, gate_matrix(0));
+    cx(s, r, b, t);
+    tg(s, r, t, true);
+    cx(s, r, a, t);
+    tg(s, r, t, false);
+    cx(s, r, b, t);
+    tg(s, r, t, true);
+    cx(s, r, a, t);
+    tg(s, r, b, false);
+    tg(s, r, t, false);
+    s.h(t);
+    r.one(t, gate_matrix(0));
+    cx(s, r, a, b);
+    tg(s, r, a, false);
+    tg(s, r, b, true);
+    cx(s, r, a, b);
+}
+
+#[test]
+fn trim_retires_restored_qubits() {
+    // Toffolis on basis states activate qubits, but leave basis states.
+    let n = 4;
+    let mut s = Sim::new_with_seed(n, 0);
+    let mut r = Reference::new(n);
+    for q in [0, 1, 3] {
+        s.x(q);
+        r.one(q, gate_matrix(4));
+    }
+    toffoli(&mut s, &mut r, 0, 1, 2);
+    toffoli(&mut s, &mut r, 2, 3, 0);
+    assert!(!s.state().active().is_empty());
+    let before = s.state_vector();
+    let retired = s.trim_active();
+    assert!(retired > 0);
+    assert!(
+        s.state().active().is_empty(),
+        "every qubit is a basis state"
+    );
+    assert!(distance_up_to_phase(&s.state_vector(), &before) < 1e-12);
+    assert!(distance_up_to_phase(&s.state_vector(), &r.v) < 1e-9);
+
+    // T then T† on |+⟩ leaves an X eigenstate.
+    let mut s = Sim::new_with_seed(2, 0);
+    s.h(0);
+    s.h(1);
+    s.cnot(1, 0);
+    s.t(0);
+    s.t_dag(0);
+    assert_eq!(s.trim_active(), 1);
+    assert!(s.state().active().is_empty());
+    assert!((s.expectation(&[(Pauli::X, 0), (Pauli::X, 1)]) - 1.0).abs() < 1e-12);
+
+    // A magic state is not an eigenstate of X, Y or Z: it stays active.
+    let mut s = Sim::new_with_seed(1, 0);
+    s.h(0);
+    s.t(0);
+    assert_eq!(s.trim_active(), 0);
+    assert_eq!(s.state().active().len(), 1);
+}
+
+#[test]
+fn trim_never_changes_the_state() {
+    let mut rng = Rng(0x3c6e_f372_fe94_f82b);
+    let n = 4;
+    let paulis = all_paulis(n);
+    for round in 0..30 {
+        let mut s = Sim::new_with_seed(n, round);
+        let mut r = Reference::new(n);
+        for _ in 0..40 {
+            random_step(&mut s, &mut r, &mut rng, n, false);
+            if rng.next().is_multiple_of(3) {
+                s.trim_active();
+            }
+        }
+        s.trim_active();
+        assert!(
+            distance_up_to_phase(&s.state_vector(), &r.v) < 1e-9,
+            "round {round}"
+        );
+        for p in &paulis {
+            assert!((s.expectation(p) - r.expectation(p)).abs() < 1e-9);
+        }
+    }
 }

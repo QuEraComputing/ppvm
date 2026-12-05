@@ -18,5 +18,6 @@ mod virtual_state;
 pub use generalized_tableau::{GeneralizedTableau, IMPOSSIBLE_PROBABILITY};
 pub use inverse_tableau::{InverseTableau, OwnedRow, QubitMask, RowRef, VirtualView};
 pub use virtual_state::{
-    ActiveDormant, ActiveState, AxisPauli, DenseState, RotationCollapse, VirtualState,
+    ActiveDormant, ActiveState, AxisPauli, DenseState, RotationCollapse, TRIM_TOLERANCE,
+    VirtualState,
 };

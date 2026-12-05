@@ -23,8 +23,8 @@ pub use gates::{
     AmplitudeDamping, ApplyGateRule, AsymmetricLossChannel, Bits, CRx, Clifford, CliffordBatch,
     CorrelatedLossChannel, Depolarizing, Depolarizing2, LeakageChannel, LossChannel, Measure,
     PauliError, Projection, Reset, ResetLeakageChannel, ResetLossChannel, ResetState, RotXY,
-    RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate, TwoQubitPauliError,
-    U3Gate,
+    RotationOne, RotationOneBatch, RotationPauli, RotationTwo, RotationTwoBatch, TGate,
+    TwoQubitPauliError, U3Gate,
 };
 pub use loss::{LossState, LossySite};
 pub use pauli::Pauli;

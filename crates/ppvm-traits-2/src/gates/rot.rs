@@ -205,6 +205,15 @@ pub trait RotationTwoBatch<C: Coefficient, A: Angle<C> = C>: RotationTwo<C, A> {
     }
 }
 
+/// Rotations about a Pauli product of any weight: `exp(-i θ/2 · P)` with
+/// `P = ⊗ P_q` over the given `(axis, qubit)` factors.
+pub trait RotationPauli<C: Coefficient, A: Angle<C> = C> {
+    /// Rotate about the product of `factors` by `theta`. Qubits must be
+    /// distinct; `Pauli::I` factors are skipped, and an empty product (the
+    /// identity) is a global phase.
+    fn rotate_pauli(&mut self, factors: &[(Pauli, usize)], theta: A);
+}
+
 /// Rotation about an axis in the X/Y plane:
 /// `R(axis_angle, θ) = exp(-i θ/2 · (cos(axis_angle) X + sin(axis_angle) Y))`.
 pub trait RotXY<C: Coefficient, A: Angle<C> = C> {

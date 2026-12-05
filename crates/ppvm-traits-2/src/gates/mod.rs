@@ -20,5 +20,6 @@ pub use measure::{Measure, Projection, Reset, ResetState};
 /// The value type of [`ApplyGateRule`], re-exported so containers need not depend on the kernels.
 pub use ppvm_pauli_kernels::Bits;
 pub use rot::{
-    CRx, RotXY, RotationOne, RotationOneBatch, RotationTwo, RotationTwoBatch, TGate, U3Gate,
+    CRx, RotXY, RotationOne, RotationOneBatch, RotationPauli, RotationTwo, RotationTwoBatch, TGate,
+    U3Gate,
 };

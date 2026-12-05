@@ -12,9 +12,14 @@ impl<V: VirtualState> RotationOne<f64> for GeneralizedTableau<V> {
         if axis == Pauli::I {
             return;
         }
-        self.axis_to_z(axis, q);
-        self.rz_product(&[q], theta);
-        self.z_to_axis(axis, q);
+        if !self.is_inactive(q) {
+            self.track_rotation(&[(axis, q)], theta);
+        }
+        self.untracked(|s| {
+            s.axis_to_z(axis, q);
+            s.rz_product(&[q], theta);
+            s.z_to_axis(axis, q);
+        });
     }
 }
 

@@ -9,6 +9,7 @@ use rand::rngs::SmallRng;
 use num_complex::Complex64;
 use ppvm_traits_2::{Clifford, Pauli};
 
+use super::phase::GlobalPhase;
 use super::status::QubitStatus;
 use crate::{InverseTableau, VirtualState};
 
@@ -24,6 +25,14 @@ pub struct GeneralizedTableau<V: VirtualState> {
     pub(super) state: V,
     pub(super) status: Vec<QubitStatus>,
     pub(super) rng: SmallRng,
+    /// The global phase of `|ψ⟩`, if tracked (see `phase`).
+    pub(super) phase: GlobalPhase,
+    /// Set while an operation runs the gates it is built from, so only the
+    /// operation as a whole updates the tracked phase.
+    pub(super) phase_paused: bool,
+    /// Set when the tracked reference amplitude became small, so the next
+    /// update first moves it to a likelier basis state.
+    pub(super) pending_reanchor: bool,
 }
 
 impl<V: VirtualState> GeneralizedTableau<V> {
@@ -54,6 +63,9 @@ impl<V: VirtualState> GeneralizedTableau<V> {
             state: V::new(n),
             status: vec![QubitStatus::Live; n],
             rng,
+            phase: GlobalPhase::Off,
+            phase_paused: false,
+            pending_reanchor: false,
         }
     }
 

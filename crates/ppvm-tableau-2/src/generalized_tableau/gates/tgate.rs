@@ -11,12 +11,26 @@ use crate::VirtualState;
 /// including the global phase.
 impl<V: VirtualState> TGate for GeneralizedTableau<V> {
     fn t(&mut self, q: usize) {
-        let w = Complex64::from_polar(1.0, std::f64::consts::FRAC_PI_4);
-        self.rotate_z(&[q], (1.0 + w) / 2.0, (1.0 - w) / 2.0);
+        self.diagonal_gate(q, std::f64::consts::FRAC_PI_4);
     }
 
     fn t_dag(&mut self, q: usize) {
-        let w = Complex64::from_polar(1.0, -std::f64::consts::FRAC_PI_4);
+        self.diagonal_gate(q, -std::f64::consts::FRAC_PI_4);
+    }
+}
+
+impl<V: VirtualState> GeneralizedTableau<V> {
+    /// `diag(1, e^{iφ})` on `q`.
+    fn diagonal_gate(&mut self, q: usize, phi: f64) {
+        if self.is_inactive(q) {
+            return;
+        }
+        let (o, l, w) = (
+            Complex64::new(0.0, 0.0),
+            Complex64::new(1.0, 0.0),
+            Complex64::from_polar(1.0, phi),
+        );
+        self.track_unitary1(q, [[l, o], [o, w]]);
         self.rotate_z(&[q], (1.0 + w) / 2.0, (1.0 - w) / 2.0);
     }
 }

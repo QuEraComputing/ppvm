@@ -9,12 +9,14 @@
 //! - `loss`: loss and leakage channels.
 //! - `noise`: Pauli and depolarizing channels.
 //! - `query`: expectation values, probabilities, postselection, state vector.
+//! - `phase`: optional global phase tracking.
 
 mod data;
 mod gates;
 mod loss;
 mod measure;
 mod noise;
+mod phase;
 mod query;
 mod status;
 

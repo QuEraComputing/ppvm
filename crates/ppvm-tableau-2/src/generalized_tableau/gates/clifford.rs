@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use ppvm_traits_2::{ApplyGateRule, CliffordBatch};
+use ppvm_traits_2::{ApplyGateRule, CliffordBatch, CliffordGate};
 
 use super::super::GeneralizedTableau;
 use crate::VirtualState;
@@ -26,6 +26,13 @@ impl<V: VirtualState> ApplyGateRule for GeneralizedTableau<V> {
     fn apply_sign1(&mut self, q: usize, rule: impl Fn(bool, bool) -> ([bool; 2], bool)) {
         if !self.is_inactive(q) {
             self.tableau.apply_sign1(q, rule);
+        }
+    }
+
+    /// Updates the tracked global phase, if any (see `phase`).
+    fn before_gate(&mut self, gate: CliffordGate, a: usize, b: usize) {
+        if !self.is_inactive(a) && !self.is_inactive(b) {
+            self.track_clifford(gate, a, b);
         }
     }
 }

@@ -23,13 +23,16 @@ impl<V: VirtualState> GeneralizedTableau<V> {
 
     /// Sample `Z_q` and collapse, whatever the status of `q`.
     pub(super) fn sample_z(&mut self, q: usize) -> bool {
-        // Hot path: a stabilizer state measures on the tableau alone.
-        if self.state.is_zero() {
+        // Hot path: a stabilizer state measures on the tableau alone. Tracking
+        // the global phase needs the outcome's probability, so it takes the
+        // general path.
+        if self.state.is_zero() && !self.global_phase_tracked() {
             let rng = &mut self.rng;
             return self.tableau.measure(q, || rng.random());
         }
         let [w0, w1] = self.z_weights(q);
         let m = self.rng.random::<f64>() * (w0 + w1) < w1;
+        self.track_projection(q, m, if m { w1 } else { w0 } / (w0 + w1));
         self.collapse(q, m);
         m
     }

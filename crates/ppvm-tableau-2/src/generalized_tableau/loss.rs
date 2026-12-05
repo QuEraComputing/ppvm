@@ -22,6 +22,7 @@ impl<V: VirtualState> GeneralizedTableau<V> {
     /// Reset `q`, collapsed onto outcome `m`, to `|0⟩` and mark it lost. The `X`
     /// goes straight to the tableau, as `q` may be leaked.
     fn mark_lost(&mut self, q: usize, m: bool) {
+        self.lose_global_phase();
         if m {
             self.tableau.x(q);
         }
@@ -66,6 +67,7 @@ impl<V: VirtualState> LeakageChannel<f64> for GeneralizedTableau<V> {
             return;
         }
         let pin = r >= p0;
+        self.lose_global_phase();
         if self.sample_z(q) != pin {
             self.tableau.x(q);
         }
@@ -142,6 +144,7 @@ impl<V: VirtualState> AsymmetricLossChannel<f64> for GeneralizedTableau<V> {
         let (s0, s1) = ((1.0 - p0).sqrt(), (1.0 - p1).sqrt());
         let a = Complex64::from((s0 + s1) / 2.0 * scale);
         let b = Complex64::from((s0 - s1) / 2.0 * scale);
+        self.lose_global_phase();
         self.rotate_z(&[q], a, b);
     }
 }

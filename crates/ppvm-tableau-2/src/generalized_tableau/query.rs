@@ -42,6 +42,7 @@ impl<V: VirtualState> GeneralizedTableau<V> {
         if p <= IMPOSSIBLE_PROBABILITY {
             return 0.0;
         }
+        self.track_projection(q, outcome, p);
         self.collapse(q, outcome);
         p
     }
@@ -91,8 +92,10 @@ impl<V: VirtualState> Projection for GeneralizedTableau<V> {
 
 impl GeneralizedTableau<ActiveDormant<DenseState>> {
     /// The amplitudes of `|ψ⟩` in the computational basis (bit `q` of an index
-    /// is qubit `q`), up to a global phase: the tableau does not track the
-    /// Clifford's. `O(n² 2ⁿ)` time and `2ⁿ` memory, so only for small `n`.
+    /// is qubit `q`): exact when the global phase is tracked (see
+    /// [`track_global_phase`](Self::track_global_phase)), otherwise up to a
+    /// global phase, since the tableau does not determine the Clifford's.
+    /// `O(n² 2ⁿ)` time and `2ⁿ` memory, so only for small `n`.
     pub fn state_vector(&self) -> Vec<Complex64> {
         let n = self.num_qubits();
         assert!(n <= 30, "a dense state vector of {n} qubits is too large");
@@ -108,6 +111,9 @@ impl GeneralizedTableau<ActiveDormant<DenseState>> {
             v[i] = amp;
         }
         self.tableau.apply_to(&mut v);
+        if let Some(rotation) = self.phase_correction(&v) {
+            v.iter_mut().for_each(|a| *a *= rotation);
+        }
         v
     }
 }

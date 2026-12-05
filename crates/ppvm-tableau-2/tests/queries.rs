@@ -48,6 +48,16 @@ impl Reference {
         }
     }
 
+    /// `u` on `tgt` where `ctl` is `|1⟩`.
+    fn controlled(&mut self, ctl: usize, tgt: usize, u: [[C; 2]; 2]) {
+        let (cb, tb) = (1 << ctl, 1 << tgt);
+        for i in (0..self.v.len()).filter(|i| i & cb != 0 && i & tb == 0) {
+            let (a, b) = (self.v[i], self.v[i | tb]);
+            self.v[i] = u[0][0] * a + u[0][1] * b;
+            self.v[i | tb] = u[1][0] * a + u[1][1] * b;
+        }
+    }
+
     fn cz(&mut self, a: usize, b: usize) {
         let m = (1 << a) | (1 << b);
         for (i, x) in self.v.iter_mut().enumerate() {
@@ -132,7 +142,16 @@ fn gate_matrix(g: usize) -> [[C; 2]; 2] {
         2 => [[l, o], [o, -i]],                                 // S†
         3 => [[p, m], [m, p]],                                  // √X
         4 => [[o, l], [l, o]],                                  // X
-        _ => [[l, o], [o, C::from_polar(1.0, std::f64::consts::FRAC_PI_4)]], // T
+        5 => [[l, o], [o, C::from_polar(1.0, std::f64::consts::FRAC_PI_4)]], // T
+        6 => [[o, -i], [i, o]],                                 // Y
+        7 => [[l, o], [o, -l]],                                 // Z
+        8 => [[m, p], [p, m]],                                  // √X†
+        9 => [[p, -p], [p, p]],                                 // √Y
+        10 => [[m, m], [-m, m]],                                // √Y†
+        _ => [
+            [l, o],
+            [o, C::from_polar(1.0, -std::f64::consts::FRAC_PI_4)],
+        ], // T†
     }
 }
 
@@ -181,24 +200,36 @@ fn random_step(s: &mut Sim, r: &mut Reference, rng: &mut Rng, n: usize, clifford
     };
     match kind {
         0 => {
-            let g = rng.next() % 5;
+            let g = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10][rng.next() % 10];
             match g {
                 0 => s.h(q),
                 1 => s.s(q),
                 2 => s.s_dag(q),
                 3 => s.sqrt_x(q),
-                _ => s.x(q),
+                4 => s.x(q),
+                6 => s.y(q),
+                7 => s.z(q),
+                8 => s.sqrt_x_dag(q),
+                9 => s.sqrt_y(q),
+                _ => s.sqrt_y_dag(q),
             }
             r.one(q, gate_matrix(g));
         }
         1 if n > 1 => {
             let t = (q + 1 + rng.next() % (n - 1)) % n;
-            if rng.next().is_multiple_of(2) {
-                s.cnot(q, t);
-                r.cx(q, t);
-            } else {
-                s.cz(q, t);
-                r.cz(q, t);
+            match rng.next() % 3 {
+                0 => {
+                    s.cnot(q, t);
+                    r.cx(q, t);
+                }
+                1 => {
+                    s.cz(q, t);
+                    r.cz(q, t);
+                }
+                _ => {
+                    s.cy(q, t);
+                    r.controlled(q, t, gate_matrix(6));
+                }
             }
         }
         1 | 2 => {
@@ -209,8 +240,13 @@ fn random_step(s: &mut Sim, r: &mut Reference, rng: &mut Rng, n: usize, clifford
             r.rotate(&p, k * std::f64::consts::FRAC_PI_2);
         }
         3 => {
-            s.t(q);
-            r.one(q, gate_matrix(5));
+            if rng.next().is_multiple_of(2) {
+                s.t(q);
+                r.one(q, gate_matrix(5));
+            } else {
+                s.t_dag(q);
+                r.one(q, gate_matrix(11));
+            }
         }
         4 => {
             let p = rng.product(n, 4);
@@ -232,10 +268,12 @@ fn random_step(s: &mut Sim, r: &mut Reference, rng: &mut Rng, n: usize, clifford
         _ => {
             let (phi, lambda) = (rng.angle(), rng.angle());
             s.u3(q, theta, phi, lambda);
-            // U3 = RZ(φ)·RY(θ)·RZ(λ), RZ(λ) first.
+            // U3 = e^{i(φ+λ)/2}·RZ(φ)·RY(θ)·RZ(λ), RZ(λ) first.
             r.rotate(&[(Pauli::Z, q)], lambda);
             r.rotate(&[(Pauli::Y, q)], theta);
             r.rotate(&[(Pauli::Z, q)], phi);
+            let phase = C::from_polar(1.0, (phi + lambda) / 2.0);
+            r.v.iter_mut().for_each(|a| *a *= phase);
         }
     }
 }
@@ -512,4 +550,180 @@ fn trim_never_changes_the_state() {
             assert!((s.expectation(p) - r.expectation(p)).abs() < 1e-9);
         }
     }
+}
+
+/// Max distance between `a` and `b`, phase included.
+fn distance(a: &[C], b: &[C]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).norm())
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn tracked_global_phase_matches_reference() {
+    let mut rng = Rng(0xbb67_ae85_84ca_a73b);
+    for n in 1..=5 {
+        for round in 0..30 {
+            let mut s = Sim::new_with_seed(n, round);
+            s.track_global_phase();
+            let mut r = Reference::new(n);
+            for step in 0..60 {
+                random_step(&mut s, &mut r, &mut rng, n, round % 5 == 0);
+                match rng.next() % 12 {
+                    0 => {
+                        // Postselect a possible outcome.
+                        let (q, outcome) = (rng.next() % n, rng.next().is_multiple_of(2));
+                        if r.probability(q, outcome) > 1e-6 {
+                            s.project_z(q, outcome);
+                            r.project(q, outcome);
+                        }
+                    }
+                    1 => {
+                        let q = rng.next() % n;
+                        let m = s.measure(q).unwrap();
+                        r.project(q, m);
+                    }
+                    2 => {
+                        s.trim_active();
+                    }
+                    3 => {
+                        let theta = rng.angle();
+                        s.apply_global_phase(theta);
+                        let phase = C::from_polar(1.0, theta);
+                        r.v.iter_mut().for_each(|a| *a *= phase);
+                    }
+                    _ => {}
+                }
+                assert!(s.global_phase_tracked());
+                let d = distance(&s.state_vector(), &r.v);
+                assert!(
+                    d < 1e-8,
+                    "n = {n} round {round} step {step}: state vector off by {d}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn tracked_global_phase_of_wide_clifford_circuits() {
+    let mut rng = Rng(0x3c6e_f372_fe94_f82b);
+    for n in [6, 9, 12] {
+        for round in 0..4 {
+            let mut s = Sim::new_with_seed(n, round);
+            s.track_global_phase();
+            let mut r = Reference::new(n);
+            for _ in 0..300 {
+                random_step(&mut s, &mut r, &mut rng, n, true);
+            }
+            let d = distance(&s.state_vector(), &r.v);
+            assert!(d < 1e-9, "n = {n} round {round}: state vector off by {d}");
+        }
+    }
+}
+
+#[test]
+fn tracking_does_not_change_the_state() {
+    let mut rng = Rng(0xa54f_f53a_5f1d_36f1);
+    let n = 4;
+    let paulis = all_paulis(n);
+    for round in 0..10 {
+        let mut a = Sim::new_with_seed(n, round);
+        let mut b = Sim::new_with_seed(n, round);
+        b.track_global_phase();
+        let (mut ra, mut rb) = (Reference::new(n), Reference::new(n));
+        let (mut rng_a, mut rng_b) = (Rng(rng.next() as u64 | 1), Rng(0));
+        rng_b.0 = rng_a.0;
+        for _ in 0..40 {
+            random_step(&mut a, &mut ra, &mut rng_a, n, false);
+            random_step(&mut b, &mut rb, &mut rng_b, n, false);
+        }
+        assert_eq!(a.state().active(), b.state().active());
+        for p in &paulis {
+            assert!((a.expectation(p) - b.expectation(p)).abs() < 1e-12);
+        }
+        assert!(distance_up_to_phase(&a.state_vector(), &b.state_vector()) < 1e-12);
+    }
+}
+
+#[test]
+fn tracking_started_later_fixes_a_likely_amplitude_positive() {
+    let mut rng = Rng(0x510e_527f_ade6_82d1);
+    let n = 3;
+    let mut s = Sim::new_with_seed(n, 0);
+    let mut r = Reference::new(n);
+    for _ in 0..30 {
+        random_step(&mut s, &mut r, &mut rng, n, false);
+    }
+    s.track_global_phase();
+    let (basis, amplitude) = s.reference_amplitude().unwrap();
+    let index: usize = basis
+        .iter()
+        .enumerate()
+        .map(|(q, &b)| usize::from(b) << q)
+        .sum();
+    assert!(amplitude.im == 0.0 && amplitude.re > 0.0);
+    let v = s.state_vector();
+    assert!((v[index] - amplitude).norm() < 1e-9);
+    assert!(distance_up_to_phase(&v, &r.v) < 1e-9);
+}
+
+#[test]
+fn amplitude_ratio_matches_reference() {
+    let mut rng = Rng(0x9b05_688c_2b3e_6c1f);
+    let n = 4;
+    for round in 0..30 {
+        let mut s = Sim::new_with_seed(n, round);
+        let mut r = Reference::new(n);
+        for _ in 0..30 {
+            random_step(&mut s, &mut r, &mut rng, n, false);
+        }
+        let x = (0..1usize << n)
+            .max_by(|&i, &j| r.v[i].norm_sqr().total_cmp(&r.v[j].norm_sqr()))
+            .unwrap();
+        let basis: Vec<bool> = (0..n).map(|q| (x >> q) & 1 == 1).collect();
+        for m in 1..1usize << n {
+            let flips: Vec<usize> = (0..n).filter(|q| (m >> q) & 1 == 1).collect();
+            let got = s.amplitude_ratio(&basis, &flips).unwrap();
+            let want = r.v[x ^ m] / r.v[x];
+            assert!(
+                (got - want).norm() < 1e-8,
+                "round {round} m = {m}: {got} vs {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn global_phase_conventions() {
+    // Y|0⟩ = i|1⟩, and phases on untracked simulators are not observable.
+    let mut s = Sim::new_with_seed(1, 0);
+    s.track_global_phase();
+    s.y(0);
+    assert!((s.state_vector()[1] - c(0.0, 1.0)).norm() < 1e-12);
+    // exp(−iπ X) = −I: a Clifford-angle rotation keeps its phase.
+    s.rotate_1(Pauli::X, 0, 2.0 * std::f64::consts::PI);
+    assert!((s.state_vector()[1] - c(0.0, -1.0)).norm() < 1e-12);
+    // H then √X†: a gate mixing basis states.
+    let mut s = Sim::new_with_seed(1, 0);
+    s.track_global_phase();
+    s.h(0);
+    s.sqrt_x_dag(0);
+    let r = std::f64::consts::FRAC_1_SQRT_2;
+    let v = s.state_vector();
+    assert!((v[0] - c(r, 0.0) * c(1.0, 0.0)).norm() < 1e-12, "{v:?}");
+    assert!((v[1] - c(r, 0.0)).norm() < 1e-12, "{v:?}");
+}
+
+#[test]
+fn loss_ends_tracking() {
+    use ppvm_traits_2::LossChannel;
+    let mut s = Sim::new_with_seed(2, 0);
+    s.track_global_phase();
+    s.h(0);
+    s.loss_channel(0, 1.0);
+    assert!(!s.global_phase_tracked());
+    assert!(s.global_phase_lost());
+    assert!(s.reference_amplitude().is_none());
 }

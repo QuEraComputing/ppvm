@@ -9,7 +9,7 @@ mod clifford;
 mod measure;
 mod rot;
 
-pub use apply_gate_rule::ApplyGateRule;
+pub use apply_gate_rule::{ApplyGateRule, CliffordGate};
 pub use channel::{
     AmplitudeDamping, AsymmetricLossChannel, CorrelatedLossChannel, Depolarizing, Depolarizing2,
     LeakageChannel, LossChannel, PauliError, ResetLeakageChannel, ResetLossChannel,

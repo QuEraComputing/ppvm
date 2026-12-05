@@ -12,6 +12,30 @@ use ppvm_pauli_kernels::{Bits, heisenberg};
 
 use super::Clifford;
 
+/// The named gates of [`Clifford`], passed to [`ApplyGateRule::before_gate`].
+///
+/// A Heisenberg rule determines its gate only up to a global phase. The gate
+/// itself fixes the phase, with the conventional matrices: `X`, `Y`, `Z`,
+/// `H = [[1, 1], [1, −1]]/√2`, `S = diag(1, i)`, `S†`,
+/// `√X = [[1+i, 1−i], [1−i, 1+i]]/2`, `√X†`, `√Y = [[1+i, −1−i], [1+i, 1+i]]/2`,
+/// `√Y†`, and the controlled `X`, `Z` and `Y` with the control first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CliffordGate {
+    X,
+    Y,
+    Z,
+    H,
+    S,
+    SDag,
+    SqrtX,
+    SqrtXDag,
+    SqrtY,
+    SqrtYDag,
+    Cnot,
+    Cz,
+    Cy,
+}
+
 /// A type that applies a Clifford gate given by its Heisenberg rule.
 ///
 /// `apply1(q, rule)` applies the gate whose rule is `rule` (it maps `P` to
@@ -61,59 +85,79 @@ pub trait ApplyGateRule {
     ) {
         self.apply1(q, rule)
     }
+
+    /// Called by the blanket [`Clifford`] impl just before it applies a named
+    /// gate's rule, with the gate and its qubits (`b == a` for one-qubit
+    /// gates; for controlled gates `a` is the control). Rules carry no global
+    /// phase, so a type that tracks the global phase of a state needs the gate
+    /// itself. The default does nothing.
+    fn before_gate(&mut self, _gate: CliffordGate, _a: usize, _b: usize) {}
 }
 
 impl<T: ApplyGateRule> Clifford for T {
     #[inline]
     fn x(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::X, qubit, qubit);
         self.apply_sign1(qubit, heisenberg::x)
     }
     #[inline]
     fn y(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::Y, qubit, qubit);
         self.apply_sign1(qubit, heisenberg::y)
     }
     #[inline]
     fn z(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::Z, qubit, qubit);
         self.apply_sign1(qubit, heisenberg::z)
     }
     #[inline]
     fn h(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::H, qubit, qubit);
         self.apply1(qubit, heisenberg::h)
     }
     #[inline]
     fn s(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::S, qubit, qubit);
         self.apply1(qubit, heisenberg::s)
     }
     #[inline]
     fn cnot(&mut self, control: usize, target: usize) {
+        self.before_gate(CliffordGate::Cnot, control, target);
         self.apply2(control, target, heisenberg::cnot)
     }
     #[inline]
     fn cz(&mut self, qubit0: usize, qubit1: usize) {
+        self.before_gate(CliffordGate::Cz, qubit0, qubit1);
         self.apply2(qubit0, qubit1, heisenberg::cz)
     }
     #[inline]
     fn s_dag(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::SDag, qubit, qubit);
         self.apply1(qubit, heisenberg::s_dag)
     }
     #[inline]
     fn sqrt_x(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::SqrtX, qubit, qubit);
         self.apply1(qubit, heisenberg::sqrt_x)
     }
     #[inline]
     fn sqrt_x_dag(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::SqrtXDag, qubit, qubit);
         self.apply1(qubit, heisenberg::sqrt_x_dag)
     }
     #[inline]
     fn sqrt_y(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::SqrtY, qubit, qubit);
         self.apply1(qubit, heisenberg::sqrt_y)
     }
     #[inline]
     fn sqrt_y_dag(&mut self, qubit: usize) {
+        self.before_gate(CliffordGate::SqrtYDag, qubit, qubit);
         self.apply1(qubit, heisenberg::sqrt_y_dag)
     }
     #[inline]
     fn cy(&mut self, control: usize, target: usize) {
+        self.before_gate(CliffordGate::Cy, control, target);
         self.apply2(control, target, heisenberg::cy)
     }
 }

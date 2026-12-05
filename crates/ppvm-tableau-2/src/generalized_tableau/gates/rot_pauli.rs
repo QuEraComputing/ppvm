@@ -21,13 +21,21 @@ impl<V: VirtualState> RotationPauli<f64> for GeneralizedTableau<V> {
                 "qubit {q} repeated in a Pauli product"
             );
         }
-        for &(axis, q) in &factors {
-            self.axis_to_z(axis, q);
-        }
-        let qubits: Vec<usize> = factors.iter().map(|&(_, q)| q).collect();
-        self.rz_product(&qubits, theta);
-        for &(axis, q) in factors.iter().rev() {
-            self.z_to_axis(axis, q);
-        }
+        let live: Vec<(Pauli, usize)> = factors
+            .iter()
+            .copied()
+            .filter(|&(_, q)| !self.is_inactive(q))
+            .collect();
+        self.track_rotation(&live, theta);
+        self.untracked(|s| {
+            for &(axis, q) in &factors {
+                s.axis_to_z(axis, q);
+            }
+            let qubits: Vec<usize> = factors.iter().map(|&(_, q)| q).collect();
+            s.rz_product(&qubits, theta);
+            for &(axis, q) in factors.iter().rev() {
+                s.z_to_axis(axis, q);
+            }
+        });
     }
 }

@@ -15,11 +15,18 @@ impl<V: VirtualState> RotationTwo<f64> for GeneralizedTableau<V> {
             .filter(|&(axis, _)| axis != Pauli::I)
             .map(|(_, q)| q)
             .collect();
-        self.axis_to_z(axis_a, a);
-        self.axis_to_z(axis_b, b);
-        self.rz_product(&qubits, theta);
-        self.z_to_axis(axis_a, a);
-        self.z_to_axis(axis_b, b);
+        let live: Vec<(Pauli, usize)> = [(axis_a, a), (axis_b, b)]
+            .into_iter()
+            .filter(|&(axis, q)| axis != Pauli::I && !self.is_inactive(q))
+            .collect();
+        self.track_rotation(&live, theta);
+        self.untracked(|s| {
+            s.axis_to_z(axis_a, a);
+            s.axis_to_z(axis_b, b);
+            s.rz_product(&qubits, theta);
+            s.z_to_axis(axis_a, a);
+            s.z_to_axis(axis_b, b);
+        });
     }
 }
 

@@ -113,7 +113,7 @@ where
 
     /// Copies the planes, toggles the requested X/Z bits at `i`, and hashes once.
     /// Builds a rotation-branch key without copying and then replacing the old hash.
-    #[inline]
+    #[inline(always)]
     pub fn with_bits_toggled(&self, i: usize, toggle_x: bool, toggle_z: bool) -> Self {
         debug_assert!(i < self.nqubits, "qubit {i} out of bounds");
         let mut xbits = self.xbits;
@@ -126,7 +126,9 @@ where
     /// Copies both planes once, toggles up to four bits at two sites, and hashes once.
     /// Avoids rebuilding the word twice when constructing a two-qubit rotation branch.
     /// Combines toggles within each backing word, including repeated-site cancellation.
-    #[inline]
+    /// Always inlined, like `with_bits_toggled`: an outlined call returns the word
+    /// through memory, an extra copy per branch that is significant for wide storage.
+    #[inline(always)]
     pub fn with_bits_toggled2(
         &self,
         i: usize,
@@ -351,13 +353,13 @@ where
     }
 
     /// Uses `with_bits_toggled` to copy planes and hash once instead of clone-then-flip.
-    #[inline]
+    #[inline(always)]
     fn toggled_bits(&self, i: usize, toggle_x: bool, toggle_z: bool) -> Self {
         PauliWord::with_bits_toggled(self, i, toggle_x, toggle_z)
     }
 
     /// Uses `with_bits_toggled2` to copy planes once for a two-site rotation branch.
-    #[inline]
+    #[inline(always)]
     fn toggled_bits2(
         &self,
         i: usize,

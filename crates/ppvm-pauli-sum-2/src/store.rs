@@ -64,8 +64,13 @@ pub trait BranchInPlace: Support {
 /// Exact-zero coefficients remain present until [`Accumulate::reduce`] is called.
 /// Construction and cloning preallocate an empty second table for bijective
 /// rekeys. The tables swap roles after each pass, retaining both allocations.
+///
+/// The default borrows entries and clones coefficients during rekeys, which is
+/// faster for small numeric coefficients. Set `PREFER_MOVED_REKEY` to `true` for
+/// expensive-to-clone coefficients: `HashMapStore<Key, Coeff, true>` drains entries
+/// instead and skips partial rekeys. This choice is resolved at compile time.
 #[derive(Debug)]
-pub struct HashMapStore<K, C> {
+pub struct HashMapStore<K, C, const PREFER_MOVED_REKEY: bool = false> {
     terms: HashTable<(K, C)>,
     // Empty between operations; reused by swapping with `terms`.
     auxiliary: HashTable<(K, C)>,
@@ -73,7 +78,9 @@ pub struct HashMapStore<K, C> {
     buffer: Vec<(K, C)>,
 }
 
-impl<K: Clone, C: Clone> Clone for HashMapStore<K, C> {
+impl<K: Clone, C: Clone, const PREFER_MOVED_REKEY: bool> Clone
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     fn clone(&self) -> Self {
         Self {
             terms: self.terms.clone(),
@@ -83,7 +90,7 @@ impl<K: Clone, C: Clone> Clone for HashMapStore<K, C> {
     }
 }
 
-impl<K, C> StoreAlloc for HashMapStore<K, C> {
+impl<K, C, const PREFER_MOVED_REKEY: bool> StoreAlloc for HashMapStore<K, C, PREFER_MOVED_REKEY> {
     fn with_capacity(capacity: usize) -> Self {
         Self {
             terms: HashTable::with_capacity(capacity),
@@ -99,7 +106,7 @@ impl<K, C> StoreAlloc for HashMapStore<K, C> {
     }
 }
 
-impl<K, C> Support for HashMapStore<K, C>
+impl<K, C, const PREFER_MOVED_REKEY: bool> Support for HashMapStore<K, C, PREFER_MOVED_REKEY>
 where
     K: Indexable,
     C: Coefficient,
@@ -130,7 +137,7 @@ where
     }
 }
 
-impl<K, C> Accumulate for HashMapStore<K, C>
+impl<K, C, const PREFER_MOVED_REKEY: bool> Accumulate for HashMapStore<K, C, PREFER_MOVED_REKEY>
 where
     K: Indexable,
     C: Coefficient,
@@ -159,7 +166,7 @@ where
     }
 }
 
-impl<K, C> Scale for HashMapStore<K, C>
+impl<K, C, const PREFER_MOVED_REKEY: bool> Scale for HashMapStore<K, C, PREFER_MOVED_REKEY>
 where
     K: Indexable,
     C: Coefficient,
@@ -171,7 +178,7 @@ where
     }
 }
 
-impl<K, C> Pair for HashMapStore<K, C>
+impl<K, C, const PREFER_MOVED_REKEY: bool> Pair for HashMapStore<K, C, PREFER_MOVED_REKEY>
 where
     K: Indexable,
     C: Coefficient,
@@ -179,7 +186,7 @@ where
 }
 
 /// Absorbs each key product's phase into its coefficient, preserving exact zeros.
-impl<K, C> Multiply for HashMapStore<K, C>
+impl<K, C, const PREFER_MOVED_REKEY: bool> Multiply for HashMapStore<K, C, PREFER_MOVED_REKEY>
 where
     K: Indexable + KeyProduct,
     C: ImaginaryUnit,
@@ -196,13 +203,17 @@ where
     }
 }
 
-impl<K: Indexable, C: Coefficient> Retain<K, C> for HashMapStore<K, C> {
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> Retain<K, C>
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     fn retain(&mut self, keep: impl Fn(&K, &C) -> bool) {
         self.terms.retain(|(key, coeff)| keep(key, coeff));
     }
 }
 
-impl<K: Indexable, C: Coefficient> HashMapStore<K, C> {
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool>
+    HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     #[inline(always)]
     fn insert_bijective(table: &mut HashTable<(K, C)>, key: K, coeff: C) {
         let hash = key.key_hash();
@@ -215,13 +226,15 @@ impl<K: Indexable, C: Coefficient> HashMapStore<K, C> {
     }
 }
 
-impl<K: Indexable, C: Coefficient> RekeyBijective for HashMapStore<K, C> {
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> RekeyBijective
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     #[inline(always)]
     fn rekey_bijective(&mut self, mut transform: impl FnMut(&K, &mut C) -> Option<K>) {
         self.auxiliary.clear();
         self.auxiliary
             .reserve(self.terms.len(), |(key, _)| key.key_hash());
-        if C::PREFER_MOVED_REKEY {
+        if PREFER_MOVED_REKEY {
             // Transfer heap-backed coefficients without cloning their contents.
             for (key, mut coeff) in self.terms.drain() {
                 let new_key = transform(&key, &mut coeff).unwrap_or(key);
@@ -246,8 +259,8 @@ impl<K: Indexable, C: Coefficient> RekeyBijective for HashMapStore<K, C> {
         // Measured crossover based on table payload capacity, not live term count.
         const PARTIAL_REKEY_MAX_BYTES: usize = 4 * 1024 * 1024;
         // Keep unchanged buckets in small tables; stream large tables to the spare.
-        // Heap-backed coefficients always move to avoid cloning their contents.
-        if C::PREFER_MOVED_REKEY
+        // Stores configured to move bypass this path to avoid coefficient clones.
+        if PREFER_MOVED_REKEY
             || self
                 .terms
                 .capacity()
@@ -287,7 +300,9 @@ impl<K: Indexable, C: Coefficient> RekeyBijective for HashMapStore<K, C> {
     }
 }
 
-impl<K: Indexable, C: Coefficient> SignFlipByKey for HashMapStore<K, C> {
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> SignFlipByKey
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     fn flip_sign_by_key(&mut self, negate: impl Fn(&K) -> bool) {
         for (key, coeff) in self.terms.iter_mut() {
             if negate(key) {
@@ -297,7 +312,9 @@ impl<K: Indexable, C: Coefficient> SignFlipByKey for HashMapStore<K, C> {
     }
 }
 
-impl<K: Indexable, C: Coefficient> UpdateCoefficients for HashMapStore<K, C> {
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> UpdateCoefficients
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     #[inline(always)]
     fn update_coefficients(&mut self, mut update: impl FnMut(&K, &mut C)) {
         for (key, coeff) in self.terms.iter_mut() {
@@ -306,7 +323,9 @@ impl<K: Indexable, C: Coefficient> UpdateCoefficients for HashMapStore<K, C> {
     }
 }
 
-impl<K: Indexable, C: Coefficient> BranchInPlace for HashMapStore<K, C> {
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> BranchInPlace
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
     #[inline]
     fn branch_in_place<I: IntoIterator<Item = (K, C)>>(
         &mut self,

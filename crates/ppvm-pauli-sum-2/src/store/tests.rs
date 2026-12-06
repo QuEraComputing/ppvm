@@ -11,6 +11,65 @@ use super::*;
 type Store = HashMapStore<PauliWord, f64>;
 
 #[test]
+fn rekey_ownership_is_selected_by_storage() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Key(u8, Arc<AtomicUsize>);
+    impl Clone for Key {
+        fn clone(&self) -> Self {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            Self(self.0, self.1.clone())
+        }
+    }
+    impl PartialEq for Key {
+        fn eq(&self, other: &Self) -> bool {
+            self.0 == other.0
+        }
+    }
+    impl Eq for Key {}
+    impl std::hash::Hash for Key {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            state.write_u64(self.key_hash());
+        }
+    }
+    impl Indexable for Key {
+        fn key_hash(&self) -> u64 {
+            self.0.into()
+        }
+    }
+
+    fn check<const MOVE: bool>() {
+        let clones = Arc::new(AtomicUsize::new(0));
+        // The same coefficient type supports either storage policy.
+        let mut store = HashMapStore::<Key, f64, MOVE>::with_capacity(3);
+        for id in 0..3 {
+            store.accumulate(Key(id, clones.clone()), f64::from(id));
+        }
+        store.rekey_bijective(|_, coeff| {
+            *coeff *= 2.0;
+            None
+        });
+        assert_eq!(clones.load(Ordering::Relaxed), if MOVE { 0 } else { 3 });
+        store.rekey_bijective_partial(|key, _| Some(Key((key.0 + 1) % 3, clones.clone())));
+        assert_eq!(store.len(), 3);
+        for id in 0..3 {
+            assert_eq!(
+                store.get(&Key((id + 1) % 3, clones.clone())),
+                Some(f64::from(id) * 2.0)
+            );
+        }
+        // Moving storage falls back to the full pass, without allocating a buffer.
+        assert_eq!(store.buffer.capacity() == 0, MOVE);
+        assert!(store.auxiliary.is_empty());
+    }
+    check::<false>();
+    check::<true>();
+}
+
+#[test]
 fn repeated_rekeys_preserve_zeros_and_reuse_storage() {
     // Exercise both partial rekeys and their large-table fallback.
     for capacity in [8, 131_072] {
@@ -227,7 +286,7 @@ fn hash_collisions_do_not_merge_distinct_keys() {
         }
     }
 
-    let mut store = HashMapStore::with_capacity(2);
+    let mut store = HashMapStore::<_, _>::with_capacity(2);
     store.accumulate(Key(0), 1.0);
     store.accumulate(Key(1), 2.0);
     let mut batch = TermBatch::new();
@@ -274,7 +333,7 @@ fn partial_rekey_preserves_metadata_of_equal_replacement_keys() {
             self.id.into()
         }
     }
-    let mut store = HashMapStore::with_capacity(4);
+    let mut store = HashMapStore::<_, _>::with_capacity(4);
     for id in 0..4 {
         store.accumulate(Key { id, revision: 0 }, id as f64);
     }

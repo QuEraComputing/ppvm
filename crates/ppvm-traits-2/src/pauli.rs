@@ -14,3 +14,17 @@ pub enum Pauli {
     /// Pauli `Z`.
     Z,
 }
+
+impl Pauli {
+    /// Symplectic `[x, z]` bits: `I = [0, 0]`, `X = [1, 0]`, `Z = [0, 1]`,
+    /// `Y = [1, 1]`. Up to phase, multiplying by this Pauli XORs them into a site.
+    #[inline]
+    pub const fn xz_bits(self) -> [bool; 2] {
+        match self {
+            Pauli::I => [false, false],
+            Pauli::X => [true, false],
+            Pauli::Y => [true, true],
+            Pauli::Z => [false, true],
+        }
+    }
+}

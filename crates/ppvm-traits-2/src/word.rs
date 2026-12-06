@@ -30,6 +30,20 @@ pub trait PauliBits: Word {
     /// Read the Z bit at index `i`.
     fn z_bit(&self, i: usize) -> bool;
 
+    /// Whether any site has an X component (X or Y).
+    /// Packed words can check the whole X plane at once.
+    #[inline]
+    fn has_x(&self) -> bool {
+        (0..self.n_sites()).any(|site| self.x_bit(site))
+    }
+
+    /// Whether both Pauli bits at `i` are zero.
+    /// This inspects Pauli bits only, not a separate loss flag.
+    #[inline]
+    fn is_identity_at(&self, i: usize) -> bool {
+        !(self.x_bit(i) | self.z_bit(i))
+    }
+
     /// Set the X bit at index `i` (refreshes any structural-hash cache).
     fn set_x_bit(&mut self, i: usize, v: bool);
 

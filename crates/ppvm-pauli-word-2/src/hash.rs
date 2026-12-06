@@ -51,8 +51,17 @@ impl HashFinalize for fxhash::FxBuildHasher {
     #[inline(always)]
     fn word_hash(parts: &[&[u8]], _storage_bytes: usize) -> u64 {
         let mut hasher = foldhash::fast::FixedState::default().build_hasher();
-        for part in parts {
-            hasher.write(part);
+        if parts.len() == 2 && parts[0].len() == 8 && parts[1].len() == 8 {
+            // Mix scalar X/Z planes together instead of two dependent hash
+            // rounds. This also covers the two cached digests of a lossy word.
+            let mut packed = [0_u8; 16];
+            packed[..8].copy_from_slice(parts[0]);
+            packed[8..].copy_from_slice(parts[1]);
+            hasher.write(&packed);
+        } else {
+            for part in parts {
+                hasher.write(part);
+            }
         }
         hasher.finish()
     }
@@ -171,7 +180,7 @@ mod tests {
     #[test]
     fn top_qubit_words_spread() {
         use std::collections::HashSet;
-        let buckets: HashSet<u64> = (0..1usize << 14)
+        let digests: HashSet<u64> = (0..1usize << 14)
             .map(|code| {
                 let mut w: PauliWord<u64> = PauliWord::new(64);
                 for j in 0..7 {
@@ -179,9 +188,11 @@ mod tests {
                     w.set_x_bit(57 + j, pauli & 1 != 0);
                     w.set_z_bit(57 + j, pauli & 2 != 0);
                 }
-                IdentityBuildHasher.hash_one(w) & 0xFFFF
+                IdentityBuildHasher.hash_one(w)
             })
             .collect();
+        assert_eq!(digests.len(), 1 << 14, "distinct words share a digest");
+        let buckets: HashSet<u64> = digests.iter().map(|hash| hash & 0xFFFF).collect();
         assert!(buckets.len() > 1 << 13, "{} buckets", buckets.len());
     }
 

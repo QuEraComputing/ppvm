@@ -51,8 +51,7 @@ fn bit_mask<A: PauliStorage>(offset: usize, toggle: bool) -> <A as BitView>::Sto
 
 /// Toggles two bits in one plane, updating each affected storage word once.
 /// Combines masks with XOR so toggling the same bit twice cancels.
-/// Used for data-dependent Clifford toggles to avoid separate conditional writes.
-/// Rotation builders use direct flips instead; see `PauliWord::with_bits_toggled2`.
+/// Used by Clifford and rotation builders to avoid separate conditional writes.
 /// Shared with `ppvm-lossy-pauli-word-2`, whose planes use the same storage.
 #[doc(hidden)]
 #[inline(always)]
@@ -114,27 +113,22 @@ where
 
     /// Copies the planes, toggles the requested X/Z bits at `i`, and hashes once.
     /// Builds a rotation-branch key without copying and then replacing the old hash.
-    #[inline]
+    #[inline(always)]
     pub fn with_bits_toggled(&self, i: usize, toggle_x: bool, toggle_z: bool) -> Self {
         debug_assert!(i < self.nqubits, "qubit {i} out of bounds");
         let mut xbits = self.xbits;
         let mut zbits = self.zbits;
-        if toggle_x {
-            let b = xbits[i];
-            xbits.set(i, !b);
-        }
-        if toggle_z {
-            let b = zbits[i];
-            zbits.set(i, !b);
-        }
+        xor_bits2(&mut xbits, i, toggle_x, i, false);
+        xor_bits2(&mut zbits, i, toggle_z, i, false);
         Self::from_planes(xbits, zbits, self.nqubits)
     }
 
     /// Copies both planes once, toggles up to four bits at two sites, and hashes once.
     /// Avoids rebuilding the word twice when constructing a two-qubit rotation branch.
-    /// Keeps direct flips separate from `xor_bits2`: constant rotation toggles let
-    /// the compiler remove branches without testing whether storage words coincide.
-    #[inline]
+    /// Combines toggles within each backing word, including repeated-site cancellation.
+    /// Always inlined, like `with_bits_toggled`: an outlined call returns the word
+    /// through memory, an extra copy per branch that is significant for wide storage.
+    #[inline(always)]
     pub fn with_bits_toggled2(
         &self,
         i: usize,
@@ -148,22 +142,8 @@ where
         debug_assert!(j < self.nqubits, "qubit {j} out of bounds");
         let mut xbits = self.xbits;
         let mut zbits = self.zbits;
-        if toggle_x_i {
-            let b = xbits[i];
-            xbits.set(i, !b);
-        }
-        if toggle_z_i {
-            let b = zbits[i];
-            zbits.set(i, !b);
-        }
-        if toggle_x_j {
-            let b = xbits[j];
-            xbits.set(j, !b);
-        }
-        if toggle_z_j {
-            let b = zbits[j];
-            zbits.set(j, !b);
-        }
+        xor_bits2(&mut xbits, i, toggle_x_i, j, toggle_x_j);
+        xor_bits2(&mut zbits, i, toggle_z_i, j, toggle_z_j);
         Self::from_planes(xbits, zbits, self.nqubits)
     }
 }
@@ -245,6 +225,30 @@ where
     // in a hot patch, but don't wish to index it, hashing can be a significant
     // overhead. If that were to happen, add functionality to support the toggling
     // for hashing capability.
+    #[inline]
+    fn has_x(&self) -> bool {
+        // Unused bits are zero; compare storage directly instead of counting bits.
+        self.xbits.data != A::ZERO
+    }
+
+    #[inline(always)]
+    fn is_identity_at(&self, i: usize) -> bool {
+        debug_assert!(i < self.nqubits, "index {i} out of bounds");
+        #[cfg(target_endian = "little")]
+        {
+            let byte = i >> 3;
+            let mask = 1 << (i & 7);
+            (bytemuck::bytes_of(&self.xbits.data)[byte]
+                | bytemuck::bytes_of(&self.zbits.data)[byte])
+                & mask
+                == 0
+        }
+        #[cfg(target_endian = "big")]
+        {
+            !(self.xbits[i] | self.zbits[i])
+        }
+    }
+
     #[inline(always)]
     fn x_bit(&self, i: usize) -> bool {
         debug_assert!(i < self.nqubits, "index {i} out of bounds");
@@ -349,13 +353,13 @@ where
     }
 
     /// Uses `with_bits_toggled` to copy planes and hash once instead of clone-then-flip.
-    #[inline]
+    #[inline(always)]
     fn toggled_bits(&self, i: usize, toggle_x: bool, toggle_z: bool) -> Self {
         PauliWord::with_bits_toggled(self, i, toggle_x, toggle_z)
     }
 
     /// Uses `with_bits_toggled2` to copy planes once for a two-site rotation branch.
-    #[inline]
+    #[inline(always)]
     fn toggled_bits2(
         &self,
         i: usize,
@@ -411,6 +415,36 @@ impl<A: PauliStorage, H> Eq for PauliWord<A, H> {}
 mod tests {
     use super::*;
     use ppvm_traits_2::Indexable;
+
+    #[test]
+    fn bit_predicates_cover_packed_storage_boundaries() {
+        fn check<A: PauliStorage>() {
+            let capacity = 8 * std::mem::size_of::<A>();
+            for width in [0, 1, capacity / 2, capacity] {
+                let mut word = PauliWord::<A>::new(width);
+                assert!(!word.has_x());
+                for site in 0..width {
+                    assert!(word.is_identity_at(site));
+                    word.set_z_bit(site, true);
+                    assert!(!word.has_x());
+                    assert!(!word.is_identity_at(site));
+                    word.set_x_bit(site, true);
+                    assert!(word.has_x());
+                    assert!(!word.is_identity_at(site));
+                    word.set_z_bit(site, false);
+                    assert!(word.has_x());
+                    assert!(!word.is_identity_at(site));
+                    word.set_x_bit(site, false);
+                    assert!(!word.has_x());
+                    assert!(word.is_identity_at(site));
+                }
+            }
+        }
+        check::<u8>();
+        check::<u64>();
+        check::<[u8; 9]>();
+        check::<[u64; 2]>();
+    }
 
     #[test]
     fn constructors_enforce_storage_capacity() {

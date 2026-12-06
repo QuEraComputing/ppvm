@@ -11,6 +11,118 @@ use super::*;
 type Store = HashMapStore<PauliWord, f64>;
 
 #[test]
+fn rekey_ownership_is_selected_by_storage() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Key(u8, Arc<AtomicUsize>);
+    impl Clone for Key {
+        fn clone(&self) -> Self {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            Self(self.0, self.1.clone())
+        }
+    }
+    impl PartialEq for Key {
+        fn eq(&self, other: &Self) -> bool {
+            self.0 == other.0
+        }
+    }
+    impl Eq for Key {}
+    impl std::hash::Hash for Key {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            state.write_u64(self.key_hash());
+        }
+    }
+    impl Indexable for Key {
+        fn key_hash(&self) -> u64 {
+            self.0.into()
+        }
+    }
+
+    fn check<const MOVE: bool>() {
+        let clones = Arc::new(AtomicUsize::new(0));
+        // The same coefficient type supports either storage policy.
+        let mut store = HashMapStore::<Key, f64, MOVE>::with_capacity(3);
+        for id in 0..3 {
+            store.accumulate(Key(id, clones.clone()), f64::from(id));
+        }
+        store.rekey_bijective(|_, coeff| {
+            *coeff *= 2.0;
+            None
+        });
+        assert_eq!(clones.load(Ordering::Relaxed), if MOVE { 0 } else { 3 });
+        store.rekey_bijective_partial(|key, _| Some(Key((key.0 + 1) % 3, clones.clone())));
+        assert_eq!(store.len(), 3);
+        for id in 0..3 {
+            assert_eq!(
+                store.get(&Key((id + 1) % 3, clones.clone())),
+                Some(f64::from(id) * 2.0)
+            );
+        }
+        // Moving storage falls back to the full pass, without allocating a buffer.
+        assert_eq!(store.buffer.capacity() == 0, MOVE);
+        assert!(store.auxiliary.is_empty());
+    }
+    check::<false>();
+    check::<true>();
+}
+
+#[test]
+fn repeated_rekeys_preserve_zeros_and_reuse_storage() {
+    // Exercise both partial rekeys and their large-table fallback.
+    for capacity in [8, 131_072] {
+        let mut store = Store::with_capacity(capacity);
+        for (word, coeff) in [("I", 3.0), ("X", 0.0), ("Z", 2.0)] {
+            store.accumulate(word.into(), coeff);
+        }
+        let x = PauliWord::from("X");
+        let z = PauliWord::from("Z");
+        let swap = |key: &PauliWord, _: &mut f64| {
+            if *key == x {
+                Some(z)
+            } else if *key == z {
+                Some(x)
+            } else {
+                None
+            }
+        };
+        let capacities = (store.terms.capacity(), store.auxiliary.capacity());
+        assert!(capacities.0 >= capacity && capacities.1 >= capacity);
+        store.rekey_bijective_partial(|_, _| None);
+        assert_eq!(store.buffer.capacity(), 0);
+        for pass in 0..4 {
+            if pass % 2 == 0 {
+                store.rekey_bijective_partial(swap);
+            } else {
+                store.rekey_bijective(swap);
+            }
+        }
+        assert_eq!(store.len(), 3);
+        assert_eq!(store.get(&x), Some(0.0));
+        assert_eq!(store.get(&z), Some(2.0));
+        assert_eq!(store.get(&"I".into()), Some(3.0));
+        assert!(store.auxiliary.is_empty());
+        assert_eq!(
+            (store.auxiliary.capacity(), store.terms.capacity()),
+            capacities
+        );
+
+        let mut cloned = store.clone();
+        assert_eq!(cloned.auxiliary.capacity(), cloned.terms.capacity());
+        cloned.rekey_bijective(swap);
+        assert_eq!(cloned.get(&x), Some(2.0));
+        assert_eq!(store.get(&x), Some(0.0));
+        store.clear();
+        store.accumulate(x, 4.0);
+        store.rekey_bijective(swap);
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get(&z), Some(4.0));
+    }
+}
+
+#[test]
 fn accumulation_preserves_zero_terms_until_reduce() {
     let x = PauliWord::from("X");
     let z = PauliWord::from("Z");
@@ -174,7 +286,7 @@ fn hash_collisions_do_not_merge_distinct_keys() {
         }
     }
 
-    let mut store = HashMapStore::with_capacity(2);
+    let mut store = HashMapStore::<_, _>::with_capacity(2);
     store.accumulate(Key(0), 1.0);
     store.accumulate(Key(1), 2.0);
     let mut batch = TermBatch::new();
@@ -185,10 +297,62 @@ fn hash_collisions_do_not_merge_distinct_keys() {
     assert_eq!(store.get(&Key(0)), Some(4.0));
     assert_eq!(store.get(&Key(1)), Some(2.0));
     assert_eq!(store.get(&Key(2)), Some(5.0));
+
+    store.rekey_bijective(|key, _| Some(Key((key.0 + 1) % 3)));
+    assert_eq!(store.len(), 3);
+    assert_eq!(store.get(&Key(0)), Some(5.0));
+    assert_eq!(store.get(&Key(1)), Some(4.0));
+    assert_eq!(store.get(&Key(2)), Some(2.0));
+    store.rekey_bijective_partial(|key, _| Some(Key((key.0 + 2) % 3)));
+    assert_eq!(store.len(), 3);
+    assert_eq!(store.get(&Key(0)), Some(4.0));
+    assert_eq!(store.get(&Key(1)), Some(2.0));
+    assert_eq!(store.get(&Key(2)), Some(5.0));
 }
 
 #[test]
-fn partial_rekey_matches_word_conjugation() {
+fn partial_rekey_preserves_metadata_of_equal_replacement_keys() {
+    #[derive(Clone)]
+    struct Key {
+        id: u8,
+        revision: u8,
+    }
+    impl PartialEq for Key {
+        fn eq(&self, other: &Self) -> bool {
+            self.id == other.id
+        }
+    }
+    impl Eq for Key {}
+    impl std::hash::Hash for Key {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            state.write_u64(self.key_hash());
+        }
+    }
+    impl Indexable for Key {
+        fn key_hash(&self) -> u64 {
+            self.id.into()
+        }
+    }
+    let mut store = HashMapStore::<_, _>::with_capacity(4);
+    for id in 0..4 {
+        store.accumulate(Key { id, revision: 0 }, id as f64);
+    }
+    store.rekey_bijective_partial(|key, _| {
+        Some(Key {
+            id: key.id,
+            revision: 1,
+        })
+    });
+    assert_eq!(store.len(), 4);
+    assert_eq!(store.buffer.capacity(), 0);
+    for (key, coeff) in store.iter() {
+        assert_eq!(key.revision, 1);
+        assert_eq!(coeff, key.id as f64);
+    }
+}
+
+#[test]
+fn direct_rekey_matches_word_conjugation() {
     use crate::PauliSum;
     use ppvm_phased_pauli_word_2::Phased;
     use ppvm_traits_2::{Clifford, CliffordBatch, Phase};
@@ -204,8 +368,9 @@ fn partial_rekey_matches_word_conjugation() {
         .collect();
     type SumGate = fn(&mut PauliSum);
     type WordGate = fn(&mut Phased<PauliWord>);
-    let gates: [(SumGate, WordGate); 3] = [
+    let gates: [(SumGate, WordGate); 4] = [
         (|s| s.h(1), |w| w.h(1)),
+        (|s| s.s(1), |w| w.s(1)),
         (|s| s.cnot(2, 0), |w| w.cnot(2, 0)),
         (
             |s| s.s_many(&[0, 3]),

@@ -15,7 +15,7 @@ impl<S: RekeyBijective, P> Sum<S, P>
 where
     S::Key: PauliBits + LossInfo,
 {
-    /// Conjugate the terms for which `touched` is true; all others are left in place.
+    /// Conjugate terms for which `touched` is true; other keys and coefficients are unchanged.
     fn conjugate_terms(
         &mut self,
         touched: impl Fn(&S::Key) -> bool,
@@ -132,12 +132,40 @@ where
             .flip_sign_by_key(|key| !key.is_lost(qubit) && key.x_bit(qubit));
     }
 
+    #[inline(always)]
     fn h(&mut self, qubit: usize) {
-        self.conjugate_single(qubit, |word| word.h(qubit));
+        self.check_qubit(qubit);
+        self.storage.rekey_bijective_partial(|key, coeff| {
+            if key.is_lost(qubit) {
+                return None;
+            }
+            let code = key.pauli_code(qubit);
+            let x = code & 1 != 0;
+            let z = code & 2 != 0;
+            let new_key = key.toggled_bits(qubit, x ^ z, x ^ z);
+            if x & z {
+                coeff.mul_sign_assign(-1);
+            }
+            Some(new_key)
+        });
     }
 
+    #[inline(always)]
     fn s(&mut self, qubit: usize) {
-        self.conjugate_single(qubit, |word| word.s(qubit));
+        self.check_qubit(qubit);
+        self.storage.rekey_bijective(|key, coeff| {
+            if key.is_lost(qubit) {
+                return None;
+            }
+            let code = key.pauli_code(qubit);
+            let x = code & 1 != 0;
+            let z = code & 2 != 0;
+            let new_key = key.toggled_bits(qubit, false, x);
+            if x & !z {
+                coeff.mul_sign_assign(-1);
+            }
+            Some(new_key)
+        });
     }
 
     fn s_dag(&mut self, qubit: usize) {
@@ -160,8 +188,26 @@ where
         self.conjugate_single(qubit, |word| word.sqrt_y_dag(qubit));
     }
 
+    #[inline(always)]
     fn cnot(&mut self, control: usize, target: usize) {
-        self.conjugate_pair(control, target, |word| word.cnot(control, target));
+        self.check_pair(control, target);
+        self.storage.rekey_bijective(|key, coeff| {
+            if key.is_lost(control) || key.is_lost(target) {
+                return None;
+            }
+            let c = key.pauli_code(control);
+            let t = key.pauli_code(target);
+            let xc = c & 1 != 0;
+            let zt = t & 2 != 0;
+            if xc & zt & ((t & 1 != 0) == (c & 2 != 0)) {
+                coeff.mul_sign_assign(-1);
+            }
+            // CNOT toggles target X by control X, and control Z by target Z.
+            Some(
+                key.clone()
+                    .into_toggled_bits2(control, [false, zt], target, [xc, false]),
+            )
+        });
     }
 
     fn cz(&mut self, qubit0: usize, qubit1: usize) {
@@ -208,6 +254,10 @@ where
     }
 
     fn h_many(&mut self, indices: &[usize]) {
+        if let &[qubit] = indices {
+            self.h(qubit);
+            return;
+        }
         self.conjugate_single_batch(indices, Phased::h);
     }
 
@@ -236,6 +286,10 @@ where
     }
 
     fn cnot_many(&mut self, pairs: &[(usize, usize)]) {
+        if let &[(control, target)] = pairs {
+            self.cnot(control, target);
+            return;
+        }
         self.conjugate_pair_batch(pairs, Phased::cnot);
     }
 

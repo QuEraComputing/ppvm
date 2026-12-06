@@ -342,3 +342,36 @@ fn named_pairs_match_generic_with_loss_and_complex_coefficients() {
         }
     }
 }
+
+#[test]
+fn xy_single_pass_matches_composition_and_keeps_zero_branches() {
+    for site in [0, 1] {
+        for local in "IXYZL".chars() {
+            let word = if site == 0 {
+                format!("{local}Z")
+            } else {
+                format!("Z{local}")
+            };
+            for phi in [0.0, 0.51, -0.81, std::f64::consts::FRAC_PI_2] {
+                for theta in [0.0, 1e-8, 0.37, -0.81, std::f64::consts::PI] {
+                    for coeff in [C::new(0.0, 0.0), C::new(0.3, -0.7)] {
+                        let mut sum = LossyPauliSum::<C, _>::with_policy(
+                            2,
+                            CoefficientThreshold { threshold: 10.0 },
+                        );
+                        sum += (word.as_str(), coeff);
+                        let mut expected = sum.clone();
+                        expected.rz(site, phi);
+                        expected.rx(site, theta);
+                        expected.rz(site, -phi);
+                        sum.r(site, phi, theta);
+                        assert_eq!(sum.len(), expected.len());
+                        for (key, value) in expected.iter() {
+                            assert_abs_diff_eq!(sum.get(&key).unwrap(), value, epsilon = 1e-12);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

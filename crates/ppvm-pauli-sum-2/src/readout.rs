@@ -87,11 +87,24 @@ where
             "pattern width must match sum width"
         );
         let mut total = S::Coeff::zero();
-        self.for_each_ref(|key, coeff| {
-            if pattern.matches(key) {
-                total += coeff;
-            }
-        });
+        if pattern
+            .sites
+            .iter()
+            .all(|set| *set == (SiteSet::I | SiteSet::Z))
+        {
+            // Zero-state readout only depends on X support and loss, not Z.
+            self.for_each_ref(|key, coeff| {
+                if !key.has_x() && key.loss_weight() == 0 {
+                    total += coeff;
+                }
+            });
+        } else {
+            self.for_each_ref(|key, coeff| {
+                if pattern.matches(key) {
+                    total += coeff;
+                }
+            });
+        }
         total
     }
 }

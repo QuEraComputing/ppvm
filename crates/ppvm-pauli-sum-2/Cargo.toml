@@ -19,4 +19,9 @@ num = "0.4"
 approx = { version = "0.5.1", features = ["num-complex"] }
 
 [dev-dependencies]
+criterion = "0.7.0"
 ppvm-tableau-2 = { path = "../ppvm-tableau-2" }
+
+[[bench]]
+name = "tfim"
+harness = false

@@ -61,7 +61,19 @@ fn enumeration_agrees_with_matching_exhaustively() {
         .collect();
     assert_eq!(all.len(), 256);
     for text in [
-        "", "Z?{2}", "[XZ]{4}", "Z3", "_{2}Z2", "Z0X?{2}", "Z?{1}X3", "X{0}Z0", "I{4}",
+        "",
+        "Z?{2}",
+        "[XZ]{4}",
+        "Z3",
+        "_{2}Z2",
+        "Z0X?{2}",
+        "Z?{1}X3",
+        "X{0}Z0",
+        "I{4}",
+        "[IXYZ]{4}",
+        "[I]{4}",
+        "[IX]{2}",
+        "[IYZ]{3}",
     ] {
         let p = PauliPattern::parse(text).unwrap();
         let expected: BTreeSet<_> = all
@@ -142,4 +154,50 @@ fn parsed_readout_matches_fixed_readout_and_excludes_loss() {
     sum += ("XZ", 3.0);
     sum += ("XI", 4.0);
     assert_eq!(sum.trace(&PauliPattern::parse("X0Z1").unwrap()), 3.0);
+}
+
+#[test]
+fn constructors_preserve_live_only_sets_and_wildcards() {
+    let live = SiteSet::I | SiteSet::X | SiteSet::Y | SiteSet::Z;
+    let mut sum = LossyPauliSum::<f64>::new(1);
+    for (word, coeff) in [("I", 1.0), ("X", 2.0), ("Y", 4.0), ("Z", 8.0), ("L", 16.0)] {
+        sum += (word, coeff);
+    }
+    for set in [live, SiteSet::ANY] {
+        let expected = sum.trace(&Pattern::from(vec![set]));
+        for pattern in [
+            PauliPattern::new([set], SiteSet::I),
+            PauliPattern::repeated(set),
+        ] {
+            assert_eq!(sum.trace(&pattern), expected);
+            let restored = PauliPattern::parse(pattern.to_string()).unwrap();
+            assert_eq!(sum.trace(&restored), expected);
+            for word in ["I", "X", "Y", "Z", "L"] {
+                let word = LossyPauliWord::<u64>::from(word);
+                assert_eq!(pattern.matches(&word), restored.matches(&word));
+                assert_eq!(
+                    pattern.matches(&word),
+                    word.to_string() != "L" || set == SiteSet::ANY
+                );
+            }
+        }
+    }
+    for text in ["_*", "[XYZ]?*"] {
+        assert_eq!(sum.trace(&PauliPattern::parse(text).unwrap()), 31.0);
+    }
+}
+
+#[test]
+fn live_only_atoms_reject_loss_in_repeats_and_greedy_tails() {
+    for text in ["[IXYZ]{3}", "[IXYZ]*", "[IXYZ]?{3}"] {
+        let pattern = PauliPattern::parse(text).unwrap();
+        assert_eq!(PauliPattern::parse(pattern.to_string()).unwrap(), pattern);
+        assert!(pattern.matches(&LossyPauliWord::<u64>::from("IXZ")));
+        for word in ["LII", "ILI", "IIL"] {
+            assert!(
+                !pattern.matches(&LossyPauliWord::<u64>::from(word)),
+                "{text}: {word}"
+            );
+        }
+    }
 }

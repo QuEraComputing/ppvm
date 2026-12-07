@@ -38,6 +38,7 @@ pub(crate) enum OpPattern {
     AnyNonIdentity,
     SingleOrIdentity(Pauli),
     DoubleOrIdentity(Pauli, Pauli),
+    AnyLivePauli,
     AnyPauliOrIdentity,
 }
 
@@ -65,6 +66,7 @@ impl OpPattern {
             Self::DoubleOrIdentity(a, b) => SiteSet::from_pauli(a)
                 .union(SiteSet::from_pauli(b))
                 .union(SiteSet::I),
+            Self::AnyLivePauli => SiteSet::NON_IDENTITY.union(SiteSet::I),
             Self::AnyPauliOrIdentity => SiteSet::ANY,
         }
     }

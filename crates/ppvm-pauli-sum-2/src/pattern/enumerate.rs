@@ -66,7 +66,9 @@ fn op_choices(pattern: OpPattern) -> Vec<Pauli> {
         OpPattern::DoubleOrIdentity(a, b) => vec![a, b, Pauli::I],
         // Old starts this iterator in encoded order. Unlike old's missing stop
         // condition, this finite implementation ends after the four valid values.
-        OpPattern::AnyPauliOrIdentity => vec![Pauli::I, Pauli::X, Pauli::Z, Pauli::Y],
+        OpPattern::AnyLivePauli | OpPattern::AnyPauliOrIdentity => {
+            vec![Pauli::I, Pauli::X, Pauli::Z, Pauli::Y]
+        }
     }
 }
 

@@ -151,7 +151,8 @@ fn op_from_set(set: SiteSet) -> OpPattern {
         (false, [_, _, _]) => OpPattern::AnyNonIdentity,
         (true, [pauli]) => OpPattern::SingleOrIdentity(*pauli),
         (true, [a, b]) => OpPattern::DoubleOrIdentity(*a, *b),
-        (true, [_, _, _]) => OpPattern::AnyPauliOrIdentity,
+        (true, [_, _, _]) if set == SiteSet::ANY => OpPattern::AnyPauliOrIdentity,
+        (true, [_, _, _]) => OpPattern::AnyLivePauli,
         (false, []) => panic!("a Pauli pattern site set cannot be empty"),
         _ => unreachable!("there are only three non-identity Paulis"),
     }

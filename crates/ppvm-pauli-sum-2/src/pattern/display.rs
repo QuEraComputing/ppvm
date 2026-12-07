@@ -18,6 +18,7 @@ impl fmt::Display for OpPattern {
             Self::DoubleOrIdentity(a, b) => {
                 write!(f, "[{}{}]?", letter(*a), letter(*b))
             }
+            Self::AnyLivePauli => f.write_str("[IXYZ]"),
             Self::AnyPauliOrIdentity => f.write_str("_"),
         }
     }

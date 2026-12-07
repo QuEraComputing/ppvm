@@ -10,11 +10,11 @@ use std::ops::BitOr;
 
 use num::Zero;
 
-use ppvm_traits_2::{Pauli, PauliBits, Support, loss::LossInfo};
 use crate::{
     Sum,
-    pattern::{Decorated, OpPattern}
+    pattern::{Decorated, OpPattern},
 };
+use ppvm_traits_2::{Pauli, PauliBits, Support, loss::LossInfo};
 /// Accepted values for one site, from `I`, `X`, `Y`, `Z`, and lost (`L`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SiteSet(pub(crate) u8);
@@ -28,7 +28,6 @@ impl SiteSet {
     pub const L: Self = Self(1 << 4);
     pub const NON_IDENTITY: Self = Self(0b1110);
     pub const ANY: Self = Self(0b1_1111);
-
 
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -55,7 +54,6 @@ impl SiteSet {
             .into_iter()
             .filter(move |&p| self.accepts(p))
     }
-
 
     #[inline]
     fn accepts_word<W: PauliBits + LossInfo>(self, word: &W, site: usize) -> bool {

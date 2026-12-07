@@ -29,7 +29,7 @@ impl fmt::Display for PatternParseError {
             Self::ExpectedAtom => f.write_str("expected I, X, Y, Z, '_', or '['"),
             Self::UnclosedAlternation => f.write_str("expected ']'"),
             Self::UnclosedCount => f.write_str("expected '}'"),
-            Self::InvalidAlternation => f.write_str("expected X, Y, Z, or ']' in alternation"),
+            Self::InvalidAlternation => f.write_str("expected I, X, Y, Z, or ']' in alternation"),
             Self::EmptyAlternation => f.write_str("empty alternation"),
             Self::ExpectedDecoration => {
                 f.write_str("expected '*', '{count}', or an absolute position")
@@ -49,6 +49,7 @@ impl PauliPattern {
     /// Parse atoms `I`, `X`, `Y`, `Z`, `_` (any site), or `[XZ]` alternatives.
     /// `?` adds identity; each atom needs `*`, `{count}`, or a zero-based position.
     /// Stars match greedily without backtracking. Unspecified sites must be I.
+    /// `[IXYZ]` accepts only live sites; `_` and legacy `[XYZ]?` also accept loss.
     ///
     /// ```
     /// use ppvm_pauli_sum_2::{PauliPattern, PauliSum};
@@ -106,6 +107,10 @@ fn parse_alternation(chars: &mut Peekable<Chars<'_>>) -> Result<OpPattern, Patte
                 closed = true;
                 break;
             }
+            'I' => {
+                chars.next();
+                set = set.union(SiteSet::I);
+            }
             'X' => {
                 chars.next();
                 set = set.union(SiteSet::X);
@@ -124,7 +129,18 @@ fn parse_alternation(chars: &mut Peekable<Chars<'_>>) -> Result<OpPattern, Patte
     if !closed {
         return Err(PatternParseError::UnclosedAlternation);
     }
-    op_from_nonidentity_set(set)
+    if set.accepts(Pauli::I) {
+        let live = SiteSet(set.0 & !SiteSet::I.0);
+        if live.0 == 0 {
+            Ok(OpPattern::Identity)
+        } else if live == SiteSet::NON_IDENTITY {
+            Ok(OpPattern::AnyLivePauli)
+        } else {
+            op_from_nonidentity_set(live).map(OpPattern::optional)
+        }
+    } else {
+        op_from_nonidentity_set(set)
+    }
 }
 
 fn op_from_nonidentity_set(set: SiteSet) -> Result<OpPattern, PatternParseError> {

@@ -55,8 +55,9 @@ impl SiteSet {
             .filter(move |&p| self.accepts(p))
     }
 
+    /// Whether the site's packed code (or loss) is in this set; no `Pauli` round-trip.
     #[inline]
-    fn accepts_word<W: PauliBits + LossInfo>(self, word: &W, site: usize) -> bool {
+    pub(crate) fn accepts_word<W: PauliBits + LossInfo>(self, word: &W, site: usize) -> bool {
         let value = if word.is_lost(site) {
             Self::L.0
         } else {

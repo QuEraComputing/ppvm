@@ -52,10 +52,6 @@ impl OpPattern {
         }
     }
 
-    pub(crate) fn accepts(self, pauli: Pauli) -> bool {
-        self.site_set().accepts(pauli)
-    }
-
     pub(crate) fn site_set(self) -> SiteSet {
         match self {
             Self::Identity => SiteSet::I,

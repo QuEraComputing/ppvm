@@ -99,12 +99,7 @@ impl<A: PauliStorage> Iterator for EnumMatchesPauliPattern<A> {
 
         let mut word = PauliWord::new(self.n_qubits);
         for (position, (&choice, options)) in self.indices.iter().zip(&self.choices).enumerate() {
-            let (x, z) = match options[choice] {
-                Pauli::I => (false, false),
-                Pauli::X => (true, false),
-                Pauli::Z => (false, true),
-                Pauli::Y => (true, true),
-            };
+            let [x, z] = options[choice].xz_bits();
             word.set_x_bit(position, x);
             word.set_z_bit(position, z);
         }

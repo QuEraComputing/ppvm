@@ -121,17 +121,7 @@ fn is_identity<W: PauliBits + LossInfo>(word: &W, position: usize) -> bool {
 
 #[inline(always)]
 fn accepts_at<W: PauliBits + LossInfo>(pattern: OpPattern, word: &W, position: usize) -> bool {
-    if word.is_lost(position) {
-        return pattern == OpPattern::AnyPauliOrIdentity;
-    }
-    let pauli = match word.pauli_code(position) {
-        0 => Pauli::I,
-        1 => Pauli::X,
-        2 => Pauli::Z,
-        3 => Pauli::Y,
-        _ => unreachable!("a Pauli code has two bits"),
-    };
-    pattern.accepts(pauli)
+    pattern.site_set().accepts_word(word, position)
 }
 
 fn op_from_set(set: SiteSet) -> OpPattern {

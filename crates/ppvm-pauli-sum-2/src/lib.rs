@@ -23,8 +23,8 @@ pub use policy::{
 };
 pub use readout::{Pattern, SiteSet};
 pub use store::{
-    BranchInPlace, HashMapStore, MultiplyInPlace, RekeyBijective, SignFlipByKey, StoreAlloc,
-    UpdateCoefficients,
+    BranchInPlace, HashMapStore, InsertTerm, MultiplyInPlace, RekeyBijective, SignFlipByKey,
+    StoreAlloc, UpdateCoefficients,
 };
 pub use sum::{PreserveSet, Sum};
 

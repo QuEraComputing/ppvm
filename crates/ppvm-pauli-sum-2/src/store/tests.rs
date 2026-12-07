@@ -428,3 +428,14 @@ fn in_place_products_reuse_tables_in_both_storage_modes() {
     check::<false>();
     check::<true>();
 }
+
+#[test]
+fn consuming_iteration_moves_non_clone_terms() {
+    struct NonClone(u8);
+    let mut store = HashMapStore::<NonClone, NonClone>::with_capacity(1);
+    store
+        .terms
+        .insert_unique(1, (NonClone(1), NonClone(2)), |(key, _)| key.0 as u64);
+    let (key, coeff) = store.into_iter().next().unwrap();
+    assert_eq!((key.0, coeff.0), (1, 2));
+}

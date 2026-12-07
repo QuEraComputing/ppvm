@@ -24,10 +24,12 @@ pub enum PatternParseError {
 impl fmt::Display for PatternParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ExpectedAtom => f.write_str("expected I, X, Y, Z, '_', or '['"),
+            Self::ExpectedAtom => f.write_str("expected I, X, Y, Z, L, '_', or '['"),
             Self::UnclosedAlternation => f.write_str("expected ']'"),
             Self::UnclosedCount => f.write_str("expected '}'"),
-            Self::InvalidAlternation => f.write_str("expected I, X, Y, Z, or ']' in alternation"),
+            Self::InvalidAlternation => {
+                f.write_str("expected I, X, Y, Z, L, or ']' in alternation")
+            }
             Self::EmptyAlternation => f.write_str("empty alternation"),
             Self::ExpectedDecoration => {
                 f.write_str("expected '*', '{count}', or an absolute position")
@@ -44,10 +46,10 @@ impl fmt::Display for PatternParseError {
 impl std::error::Error for PatternParseError {}
 
 impl PauliPattern {
-    /// Parse atoms `I`, `X`, `Y`, `Z`, `_` (any site), or `[XZ]` alternatives.
-    /// `?` adds identity; each atom needs `*`, `{count}`, or a zero-based position.
-    /// Stars match greedily without backtracking. Unspecified sites must be I.
-    /// `[IXYZ]` accepts only live sites; `_` and legacy `[XYZ]?` also accept loss.
+    /// Parse atoms `I`, `X`, `Y`, `Z`, `L` (lost), `_` (any site, `[IXYZL]`), or
+    /// `[XZ]` alternatives. `?` adds identity (not loss), so `[XYZ]?` is `[IXYZ]`.
+    /// Each atom needs `*`, `{count}`, or a zero-based position. Stars match
+    /// greedily without backtracking. Unspecified sites must be I.
     ///
     /// ```
     /// use ppvm_pauli_sum_2::{PauliPattern, PauliSum};
@@ -62,7 +64,7 @@ impl PauliPattern {
         while chars.peek().is_some() {
             let mut op = parse_atom(&mut chars)?;
             if chars.next_if_eq(&'?').is_some() {
-                op = op.optional();
+                op = op.union(SiteSet::I);
             }
             match chars.peek().copied() {
                 Some('*') => {
@@ -98,11 +100,12 @@ fn letter_set(ch: char) -> Option<SiteSet> {
         'X' => Some(SiteSet::X),
         'Y' => Some(SiteSet::Y),
         'Z' => Some(SiteSet::Z),
+        'L' => Some(SiteSet::L),
         _ => None,
     }
 }
 
-/// `[..]` is the union of its letters; `[IXYZ]` stays live-only.
+/// `[..]` is the union of its letters.
 fn parse_alternation(chars: &mut Peekable<Chars<'_>>) -> Result<SiteSet, PatternParseError> {
     let mut set = SiteSet(0);
     loop {

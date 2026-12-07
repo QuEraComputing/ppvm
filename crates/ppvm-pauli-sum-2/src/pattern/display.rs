@@ -8,7 +8,7 @@ use ppvm_traits_2::Pauli;
 use super::data::{Decorated, PauliPattern, SiteSet};
 
 /// One atom, spelled canonically. Letters print in packed-code order (X, Z, Y)
-/// except `[XYZ]`, so every set the parser produces round-trips.
+/// then `L`, except `[XYZ]`; identity prints as a `?` suffix.
 struct Atom(SiteSet);
 
 impl fmt::Display for Atom {
@@ -17,7 +17,6 @@ impl fmt::Display for Atom {
         if set == SiteSet::ANY {
             return f.write_str("_");
         }
-        debug_assert!(!set.accepts_lost(), "only `_` may accept loss");
         match set {
             SiteSet::I => return f.write_str("I"),
             SiteSet::NON_IDENTITY => return f.write_str("[XYZ]"),
@@ -28,6 +27,7 @@ impl fmt::Display for Atom {
             .into_iter()
             .filter(|&pauli| set.accepts(pauli))
             .map(letter)
+            .chain(set.accepts_lost().then_some('L'))
             .collect();
         let optional = if set.accepts(Pauli::I) { "?" } else { "" };
         if letters.len() == 1 {

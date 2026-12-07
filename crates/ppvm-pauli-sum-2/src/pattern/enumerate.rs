@@ -15,6 +15,8 @@ impl PauliPattern {
     /// a finite word width does not implicitly bind an unbounded pattern.
     /// Overlapping positions or patterns exceeding the width also panic.
     /// Enumeration is lazy, but the number of words can grow exponentially.
+    /// Words are not lossy, so `L` is never produced: an `L`-only atom yields
+    /// no words, and `_` enumerates like `[IXYZ]`.
     ///
     /// ```
     /// use ppvm_pauli_sum_2::PauliPattern;
@@ -45,12 +47,13 @@ impl PauliPattern {
             }
         }
         choices.resize_with(n_qubits, || vec![Pauli::I]);
+        let done = choices.iter().any(Vec::is_empty);
         EnumMatchesPauliPattern {
             n_qubits,
             indices: vec![0; choices.len()],
             choices,
             first: true,
-            done: false,
+            done,
             storage: PhantomData,
         }
     }
@@ -58,7 +61,6 @@ impl PauliPattern {
 
 /// Choices in the legacy order: non-identity letters (X, Z, Y) then `I`,
 /// except all four live Paulis, which old started in encoded order I, X, Z, Y.
-/// Loss is never enumerated, so `_` behaves like `[IXYZ]` here.
 fn op_choices(set: SiteSet) -> Vec<Pauli> {
     if set.0 & SiteSet::LIVE.0 == SiteSet::LIVE.0 {
         return vec![Pauli::I, Pauli::X, Pauli::Z, Pauli::Y];

@@ -7,8 +7,7 @@ use super::data::{Decorated, PatternSite, PauliPattern, SiteSet};
 
 impl PauliPattern {
     /// Build a pattern with `prefix` at absolute sites and a repeating tail.
-    /// Explicit loss sets other than [`SiteSet::ANY`] require a fixed-width
-    /// [`crate::Pattern`] instead and panic here.
+    /// Panics on an empty set.
     pub fn new(prefix: impl IntoIterator<Item = SiteSet>, tail: SiteSet) -> Self {
         let mut patterns: Vec<_> = prefix
             .into_iter()
@@ -20,7 +19,7 @@ impl PauliPattern {
     }
 
     /// Build a pattern consisting of a single repeated atom.
-    /// Explicit loss sets other than [`SiteSet::ANY`] panic; use [`crate::Pattern`].
+    /// Panics on an empty set.
     pub fn repeated(tail: SiteSet) -> Self {
         Self::from_decorations(vec![Decorated::Star(checked_set(tail))])
     }
@@ -122,12 +121,8 @@ fn accepts_at<W: PauliBits + LossInfo>(pattern: SiteSet, word: &W, position: usi
     pattern.accepts_word(word, position)
 }
 
-/// Constructor sets must be non-empty and may only accept loss as `_`.
+/// Constructor sets must be non-empty.
 fn checked_set(set: SiteSet) -> SiteSet {
-    assert!(
-        !set.accepts_lost() || set == SiteSet::ANY,
-        "use a fixed-width Pattern for explicit loss-site sets"
-    );
     assert!(set.0 != 0, "a Pauli pattern site set cannot be empty");
     set
 }

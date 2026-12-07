@@ -7,8 +7,8 @@ pub use crate::readout::SiteSet;
 
 /// Convert a word site to a Pauli.
 ///
-/// Lost sites are represented by `None`. They fail ordinary atoms but retain
-/// old's special behavior where `_` / `[XYZ]?` accepts every alphabet symbol.
+/// Lost sites are represented by `None`. They match only atoms containing
+/// `L`, such as `L`, `[ZL]`, or `_`.
 pub trait PatternSite {
     fn to_pauli(self) -> Option<Pauli>;
 }
@@ -34,20 +34,10 @@ impl SiteSet {
     pub(crate) const fn accepts_lost(self) -> bool {
         self.0 & Self::L.0 != 0
     }
-
-    /// The `?` suffix: add identity. Legacy `[XYZ]?` also accepts loss, so it
-    /// becomes [`SiteSet::ANY`] (the same atom as `_`), not [`SiteSet::LIVE`].
-    pub(crate) const fn optional(self) -> Self {
-        if self.0 == Self::NON_IDENTITY.0 {
-            Self::ANY
-        } else {
-            self.union(Self::I)
-        }
-    }
 }
 
 /// One atom of a parsed pattern: the [`SiteSet`] it accepts at a site, plus
-/// how many sites it covers. Only `_` (`SiteSet::ANY`) contains `L`.
+/// how many sites it covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Decorated {
     Position(SiteSet, usize),
@@ -57,7 +47,7 @@ pub(crate) enum Decorated {
 
 /// A stateful Pauli-word pattern compatible with the original grammar.
 /// Dereferences to [`crate::Pattern`] for use with [`crate::Sum::trace`].
-/// Ordinary atoms reject lost sites; `_` and `[XYZ]?` accept them.
+/// Lost sites match only atoms containing `L` (including `_`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PauliPattern(pub(crate) crate::Pattern);
 

@@ -5,21 +5,35 @@ use std::fmt;
 
 use ppvm_traits_2::Pauli;
 
-use super::data::{Decorated, OpPattern, PauliPattern};
+use super::data::{Decorated, PauliPattern, SiteSet};
 
-impl fmt::Display for OpPattern {
+/// One atom, spelled canonically. Letters print in packed-code order (X, Z, Y)
+/// except `[XYZ]`, so every set the parser produces round-trips.
+struct Atom(SiteSet);
+
+impl fmt::Display for Atom {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Identity => f.write_str("I"),
-            Self::Single(pauli) => write!(f, "{}", letter(*pauli)),
-            Self::Double(a, b) => write!(f, "[{}{}]", letter(*a), letter(*b)),
-            Self::AnyNonIdentity => f.write_str("[XYZ]"),
-            Self::SingleOrIdentity(pauli) => write!(f, "{}?", letter(*pauli)),
-            Self::DoubleOrIdentity(a, b) => {
-                write!(f, "[{}{}]?", letter(*a), letter(*b))
-            }
-            Self::AnyLivePauli => f.write_str("[IXYZ]"),
-            Self::AnyPauliOrIdentity => f.write_str("_"),
+        let set = self.0;
+        if set == SiteSet::ANY {
+            return f.write_str("_");
+        }
+        debug_assert!(!set.accepts_lost(), "only `_` may accept loss");
+        match set {
+            SiteSet::I => return f.write_str("I"),
+            SiteSet::NON_IDENTITY => return f.write_str("[XYZ]"),
+            SiteSet::LIVE => return f.write_str("[IXYZ]"),
+            _ => {}
+        }
+        let letters: String = [Pauli::X, Pauli::Z, Pauli::Y]
+            .into_iter()
+            .filter(|&pauli| set.accepts(pauli))
+            .map(letter)
+            .collect();
+        let optional = if set.accepts(Pauli::I) { "?" } else { "" };
+        if letters.len() == 1 {
+            write!(f, "{letters}{optional}")
+        } else {
+            write!(f, "[{letters}]{optional}")
         }
     }
 }
@@ -27,9 +41,9 @@ impl fmt::Display for OpPattern {
 impl fmt::Display for Decorated {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Position(op, position) => write!(f, "{op}{position}"),
-            Self::Star(op) => write!(f, "{op}*"),
-            Self::Repeat(op, count) => write!(f, "{op}{{{count}}}"),
+            Self::Position(set, position) => write!(f, "{}{position}", Atom(*set)),
+            Self::Star(set) => write!(f, "{}*", Atom(*set)),
+            Self::Repeat(set, count) => write!(f, "{}{{{count}}}", Atom(*set)),
         }
     }
 }

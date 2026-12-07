@@ -30,49 +30,29 @@ impl PatternSite for LossySite<Pauli> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OpPattern {
-    Identity,
-    Single(Pauli),
-    Double(Pauli, Pauli),
-    AnyNonIdentity,
-    SingleOrIdentity(Pauli),
-    DoubleOrIdentity(Pauli, Pauli),
-    AnyLivePauli,
-    AnyPauliOrIdentity,
-}
-
-impl OpPattern {
-    pub(crate) fn optional(self) -> Self {
-        match self {
-            Self::Single(pauli) => Self::SingleOrIdentity(pauli),
-            Self::Double(left, right) => Self::DoubleOrIdentity(left, right),
-            Self::AnyNonIdentity => Self::AnyPauliOrIdentity,
-            other => other,
-        }
+impl SiteSet {
+    pub(crate) const fn accepts_lost(self) -> bool {
+        self.0 & Self::L.0 != 0
     }
 
-    pub(crate) fn site_set(self) -> SiteSet {
-        match self {
-            Self::Identity => SiteSet::I,
-            Self::Single(pauli) => SiteSet::from_pauli(pauli),
-            Self::Double(a, b) => SiteSet::from_pauli(a).union(SiteSet::from_pauli(b)),
-            Self::AnyNonIdentity => SiteSet::NON_IDENTITY,
-            Self::SingleOrIdentity(pauli) => SiteSet::from_pauli(pauli).union(SiteSet::I),
-            Self::DoubleOrIdentity(a, b) => SiteSet::from_pauli(a)
-                .union(SiteSet::from_pauli(b))
-                .union(SiteSet::I),
-            Self::AnyLivePauli => SiteSet::NON_IDENTITY.union(SiteSet::I),
-            Self::AnyPauliOrIdentity => SiteSet::ANY,
+    /// The `?` suffix: add identity. Legacy `[XYZ]?` also accepts loss, so it
+    /// becomes [`SiteSet::ANY`] (the same atom as `_`), not [`SiteSet::LIVE`].
+    pub(crate) const fn optional(self) -> Self {
+        if self.0 == Self::NON_IDENTITY.0 {
+            Self::ANY
+        } else {
+            self.union(Self::I)
         }
     }
 }
 
+/// One atom of a parsed pattern: the [`SiteSet`] it accepts at a site, plus
+/// how many sites it covers. Only `_` (`SiteSet::ANY`) contains `L`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Decorated {
-    Position(OpPattern, usize),
-    Star(OpPattern),
-    Repeat(OpPattern, usize),
+    Position(SiteSet, usize),
+    Star(SiteSet),
+    Repeat(SiteSet, usize),
 }
 
 /// A stateful Pauli-word pattern compatible with the original grammar.

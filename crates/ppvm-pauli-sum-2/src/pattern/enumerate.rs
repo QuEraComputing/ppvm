@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use ppvm_pauli_word_2::{PauliStorage, PauliWord};
 use ppvm_traits_2::{Pauli, PauliBits};
 
-use super::data::{Decorated, OpPattern, PauliPattern};
+use super::data::{Decorated, PauliPattern, SiteSet};
 
 impl PauliPattern {
     /// Enumerate matching words at a fixed width.
@@ -56,20 +56,21 @@ impl PauliPattern {
     }
 }
 
-fn op_choices(pattern: OpPattern) -> Vec<Pauli> {
-    match pattern {
-        OpPattern::Identity => vec![Pauli::I],
-        OpPattern::Single(pauli) => vec![pauli],
-        OpPattern::Double(a, b) => vec![a, b],
-        OpPattern::AnyNonIdentity => vec![Pauli::X, Pauli::Z, Pauli::Y],
-        OpPattern::SingleOrIdentity(pauli) => vec![pauli, Pauli::I],
-        OpPattern::DoubleOrIdentity(a, b) => vec![a, b, Pauli::I],
-        // Old starts this iterator in encoded order. Unlike old's missing stop
-        // condition, this finite implementation ends after the four valid values.
-        OpPattern::AnyLivePauli | OpPattern::AnyPauliOrIdentity => {
-            vec![Pauli::I, Pauli::X, Pauli::Z, Pauli::Y]
-        }
+/// Choices in the legacy order: non-identity letters (X, Z, Y) then `I`,
+/// except all four live Paulis, which old started in encoded order I, X, Z, Y.
+/// Loss is never enumerated, so `_` behaves like `[IXYZ]` here.
+fn op_choices(set: SiteSet) -> Vec<Pauli> {
+    if set.0 & SiteSet::LIVE.0 == SiteSet::LIVE.0 {
+        return vec![Pauli::I, Pauli::X, Pauli::Z, Pauli::Y];
     }
+    let mut choices: Vec<_> = [Pauli::X, Pauli::Z, Pauli::Y]
+        .into_iter()
+        .filter(|&pauli| set.accepts(pauli))
+        .collect();
+    if set.accepts(Pauli::I) {
+        choices.push(Pauli::I);
+    }
+    choices
 }
 
 /// Iterator over the concrete words accepted by a bounded pattern.

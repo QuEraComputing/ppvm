@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use ppvm_traits_2::{Pauli, PauliBits, loss::LossInfo};
+use ppvm_traits_2::{PauliBits, loss::LossInfo};
 
-use super::data::{Decorated, OpPattern, PatternSite, PauliPattern, SiteSet};
+use super::data::{Decorated, PatternSite, PauliPattern, SiteSet};
 
 impl PauliPattern {
     /// Build a pattern with `prefix` at absolute sites and a repeating tail.
@@ -13,16 +13,16 @@ impl PauliPattern {
         let mut patterns: Vec<_> = prefix
             .into_iter()
             .enumerate()
-            .map(|(position, set)| Decorated::Position(op_from_set(set), position))
+            .map(|(position, set)| Decorated::Position(checked_set(set), position))
             .collect();
-        patterns.push(Decorated::Star(op_from_set(tail)));
+        patterns.push(Decorated::Star(checked_set(tail)));
         Self::from_decorations(patterns)
     }
 
     /// Build a pattern consisting of a single repeated atom.
     /// Explicit loss sets other than [`SiteSet::ANY`] panic; use [`crate::Pattern`].
     pub fn repeated(tail: SiteSet) -> Self {
-        Self::from_decorations(vec![Decorated::Star(op_from_set(tail))])
+        Self::from_decorations(vec![Decorated::Star(checked_set(tail))])
     }
 
     /// The zero-state contraction pattern, `Z?*`.
@@ -61,7 +61,7 @@ pub(crate) fn matches_decorations<W: PauliBits + LossInfo>(ops: &[Decorated], wo
     true
 }
 
-fn match_position<W>(word: &W, position: &mut usize, pattern: OpPattern, target: usize) -> bool
+fn match_position<W>(word: &W, position: &mut usize, pattern: SiteSet, target: usize) -> bool
 where
     W: PauliBits + LossInfo,
 {
@@ -81,11 +81,11 @@ where
     true
 }
 
-fn match_star<W>(word: &W, position: &mut usize, pattern: OpPattern) -> bool
+fn match_star<W>(word: &W, position: &mut usize, pattern: SiteSet) -> bool
 where
     W: PauliBits + LossInfo,
 {
-    if pattern == OpPattern::AnyPauliOrIdentity {
+    if pattern == SiteSet::ANY {
         *position = word.n_sites();
         return true;
     }
@@ -95,7 +95,7 @@ where
     true
 }
 
-fn match_repeat<W>(word: &W, position: &mut usize, pattern: OpPattern, count: usize) -> bool
+fn match_repeat<W>(word: &W, position: &mut usize, pattern: SiteSet, count: usize) -> bool
 where
     W: PauliBits + LossInfo,
 {
@@ -105,9 +105,7 @@ where
     else {
         return false;
     };
-    if pattern != OpPattern::AnyPauliOrIdentity
-        && !(*position..end).all(|site| accepts_at(pattern, word, site))
-    {
+    if pattern != SiteSet::ANY && !(*position..end).all(|site| accepts_at(pattern, word, site)) {
         return false;
     }
     *position = end;
@@ -120,30 +118,16 @@ fn is_identity<W: PauliBits + LossInfo>(word: &W, position: usize) -> bool {
 }
 
 #[inline(always)]
-fn accepts_at<W: PauliBits + LossInfo>(pattern: OpPattern, word: &W, position: usize) -> bool {
-    pattern.site_set().accepts_word(word, position)
+fn accepts_at<W: PauliBits + LossInfo>(pattern: SiteSet, word: &W, position: usize) -> bool {
+    pattern.accepts_word(word, position)
 }
 
-fn op_from_set(set: SiteSet) -> OpPattern {
+/// Constructor sets must be non-empty and may only accept loss as `_`.
+fn checked_set(set: SiteSet) -> SiteSet {
     assert!(
-        set.0 & SiteSet::L.0 == 0 || set == SiteSet::ANY,
+        !set.accepts_lost() || set == SiteSet::ANY,
         "use a fixed-width Pattern for explicit loss-site sets"
     );
-    let i = set.accepts(Pauli::I);
-    let non_identity: Vec<_> = [Pauli::X, Pauli::Z, Pauli::Y]
-        .into_iter()
-        .filter(|&pauli| set.accepts(pauli))
-        .collect();
-    match (i, non_identity.as_slice()) {
-        (true, []) => OpPattern::Identity,
-        (false, [pauli]) => OpPattern::Single(*pauli),
-        (false, [a, b]) => OpPattern::Double(*a, *b),
-        (false, [_, _, _]) => OpPattern::AnyNonIdentity,
-        (true, [pauli]) => OpPattern::SingleOrIdentity(*pauli),
-        (true, [a, b]) => OpPattern::DoubleOrIdentity(*a, *b),
-        (true, [_, _, _]) if set == SiteSet::ANY => OpPattern::AnyPauliOrIdentity,
-        (true, [_, _, _]) => OpPattern::AnyLivePauli,
-        (false, []) => panic!("a Pauli pattern site set cannot be empty"),
-        _ => unreachable!("there are only three non-identity Paulis"),
-    }
+    assert!(set.0 != 0, "a Pauli pattern site set cannot be empty");
+    set
 }

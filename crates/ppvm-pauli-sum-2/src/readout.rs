@@ -10,11 +10,8 @@ use std::ops::BitOr;
 
 use num::Zero;
 
-use crate::{
-    Sum,
-    pattern::{Decorated, OpPattern},
-};
-use ppvm_traits_2::{Pauli, PauliBits, Support, loss::LossInfo};
+use crate::{Sum, pattern::Decorated};
+use ppvm_traits_2::{PauliBits, Support, loss::LossInfo};
 /// Accepted values for one site, from `I`, `X`, `Y`, `Z`, and lost (`L`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SiteSet(pub(crate) u8);
@@ -27,6 +24,8 @@ impl SiteSet {
     pub const Y: Self = Self(1 << 3);
     pub const L: Self = Self(1 << 4);
     pub const NON_IDENTITY: Self = Self(0b1110);
+    /// Every live Pauli, `[IXYZ]`; unlike [`SiteSet::ANY`] it rejects loss.
+    pub(crate) const LIVE: Self = Self(0b1111);
     pub const ANY: Self = Self(0b1_1111);
 
     pub const fn union(self, other: Self) -> Self {
@@ -134,9 +133,9 @@ where
             PatternKind::Parsed(ops) => {
                 matches!(
                     ops.as_slice(),
-                    [Decorated::Star(OpPattern::SingleOrIdentity(Pauli::Z))]
+                    [Decorated::Star(set)] if *set == SiteSet::I | SiteSet::Z
                 ) || matches!(ops.as_slice(),
-                [Decorated::Repeat(OpPattern::SingleOrIdentity(Pauli::Z), count)] if *count == self.n_sites())
+                [Decorated::Repeat(set, count)] if *set == SiteSet::I | SiteSet::Z && *count == self.n_sites())
             }
         };
         let mut total = S::Coeff::zero();

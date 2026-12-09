@@ -121,6 +121,13 @@ where
 }
 
 impl<S: Support + StoreAlloc, P> Sum<S, P> {
+    /// Total number of terms the primary storage can hold without reallocating.
+    /// Includes occupied slots; excludes auxiliary tables and temporary buffers.
+    /// The capacity may exceed the hint passed to [`Self::with_capacity`].
+    pub fn capacity(&self) -> usize {
+        self.storage.capacity()
+    }
+
     /// Construct an empty sum with an explicit policy and capacity hint.
     pub fn with_capacity(n_sites: usize, policy: P, capacity: usize) -> Self {
         Self {

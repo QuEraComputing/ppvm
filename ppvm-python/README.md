@@ -7,10 +7,10 @@
 ## Installation
 
 We recommend using [uv](https://docs.astral.sh/uv/) to manage your Python
-environment. Install directly from git:
+environment. Install from PyPI:
 
 ```bash
-uv add git+https://github.com/QuEraComputing/ppvm.git#subdirectory=ppvm-python
+uv add bloqade-ppvm
 ```
 
 Or clone and install locally:

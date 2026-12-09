@@ -11,7 +11,7 @@ A fast quantum circuit simulator written in Rust, with Python bindings.
 **Python** (with [uv](https://docs.astral.sh/uv/)):
 
 ```bash
-uv add git+https://github.com/QuEraComputing/ppvm.git#subdirectory=ppvm-python
+uv add bloqade-ppvm
 ```
 
 **Rust**:

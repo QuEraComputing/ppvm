@@ -47,15 +47,15 @@ const toc = [
     <section id="install">
       <h2>Install ppvm</h2>
       <p>
-        Requires Python ≥ 3.11. The native extension is compiled
-        automatically from Rust during install. We recommend using
+        Requires Python ≥ 3.11. Prebuilt wheels for Linux, macOS, and
+        Windows are published on PyPI as <code>bloqade-ppvm</code>. We recommend using
         <a href="https://docs.astral.sh/uv/">uv</a> to manage your Python
         environment.
       </p>
-<pre><code class="language-bash">uv add git+https://github.com/QuEraComputing/ppvm.git#subdirectory=ppvm-python</code></pre>
+<pre><code class="language-bash">uv add bloqade-ppvm</code></pre>
       <p>
         If you prefer plain <code>pip</code> inside an existing virtualenv,
-        the same source URL works there too — the project policy in this
+        the same package name works there too — the project policy in this
         repository's own docs is <code>uv</code>, but the wheel itself
         carries no opinions.
       </p>

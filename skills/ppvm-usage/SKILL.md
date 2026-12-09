@@ -69,7 +69,7 @@ Without truncation, a 20-qubit Trotter circuit with `rx` rotations will exhaust 
 
 ## Python API
 
-Install with `uv add git+https://github.com/QuEraComputing/ppvm.git#subdirectory=ppvm-python`. Project policy: never use `pip` in examples or docs.
+Install with `uv add bloqade-ppvm`. Project policy: never use `pip` in examples or docs.
 
 > **Runnable copies:** the Python snippets below also live as standalone
 > scripts under [`examples/python/`](examples/python/) inside this skill

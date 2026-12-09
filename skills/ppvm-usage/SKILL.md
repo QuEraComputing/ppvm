@@ -169,10 +169,10 @@ In `Cargo.toml`:
 
 ```toml
 [dependencies]
-ppvm-pauli-sum = { git = "https://github.com/QuEraComputing/ppvm" } # always (Pauli-propagation engine)
-ppvm-tableau = { git = "https://github.com/QuEraComputing/ppvm" }   # for the tableau backend
-ppvm-stim    = { git = "https://github.com/QuEraComputing/ppvm" }   # for Stim execution
-ppvm-sym     = { git = "https://github.com/QuEraComputing/ppvm" }   # for symbolic propagation
+ppvm-pauli-sum = "0.4" # always (Pauli-propagation engine)
+ppvm-tableau   = "0.4" # for the tableau backend
+ppvm-stim      = "0.4" # for Stim execution
+ppvm-sym       = "0.4" # for symbolic propagation
 ```
 
 Set `RUSTFLAGS="-C target-feature=+aes"` (or `-C target-cpu=native`) to use the faster gxhash hasher. Without AES enabled at compile time, gxhash is dropped automatically: the `gxhash` configs disappear and everything else falls back to fxhash.

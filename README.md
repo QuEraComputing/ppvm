@@ -18,7 +18,7 @@ uv add bloqade-ppvm
 
 ```toml
 [dependencies]
-ppvm-pauli-sum = { git = "https://github.com/QuEraComputing/ppvm" }
+ppvm-pauli-sum = "0.4"
 ```
 
 ## Examples

@@ -7,8 +7,8 @@ pub use crate::readout::SiteSet;
 
 /// Convert a word site to a Pauli.
 ///
-/// Lost sites are represented by `None`. They fail ordinary atoms but retain
-/// old's special behavior where `_` / `[XYZ]?` accepts every alphabet symbol.
+/// Lost sites are represented by `None`. They match only atoms containing
+/// `L`, such as `L`, `[ZL]`, or `_`.
 pub trait PatternSite {
     fn to_pauli(self) -> Option<Pauli>;
 }
@@ -30,54 +30,24 @@ impl PatternSite for LossySite<Pauli> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OpPattern {
-    Identity,
-    Single(Pauli),
-    Double(Pauli, Pauli),
-    AnyNonIdentity,
-    SingleOrIdentity(Pauli),
-    DoubleOrIdentity(Pauli, Pauli),
-    AnyLivePauli,
-    AnyPauliOrIdentity,
-}
-
-impl OpPattern {
-    pub(crate) fn optional(self) -> Self {
-        match self {
-            Self::Single(pauli) => Self::SingleOrIdentity(pauli),
-            Self::Double(left, right) => Self::DoubleOrIdentity(left, right),
-            Self::AnyNonIdentity => Self::AnyPauliOrIdentity,
-            other => other,
-        }
-    }
-
-    pub(crate) fn site_set(self) -> SiteSet {
-        match self {
-            Self::Identity => SiteSet::I,
-            Self::Single(pauli) => SiteSet::from_pauli(pauli),
-            Self::Double(a, b) => SiteSet::from_pauli(a).union(SiteSet::from_pauli(b)),
-            Self::AnyNonIdentity => SiteSet::NON_IDENTITY,
-            Self::SingleOrIdentity(pauli) => SiteSet::from_pauli(pauli).union(SiteSet::I),
-            Self::DoubleOrIdentity(a, b) => SiteSet::from_pauli(a)
-                .union(SiteSet::from_pauli(b))
-                .union(SiteSet::I),
-            Self::AnyLivePauli => SiteSet::NON_IDENTITY.union(SiteSet::I),
-            Self::AnyPauliOrIdentity => SiteSet::ANY,
-        }
+impl SiteSet {
+    pub(crate) const fn accepts_lost(self) -> bool {
+        self.0 & Self::L.0 != 0
     }
 }
 
+/// One atom of a parsed pattern: the [`SiteSet`] it accepts at a site, plus
+/// how many sites it covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Decorated {
-    Position(OpPattern, usize),
-    Star(OpPattern),
-    Repeat(OpPattern, usize),
+    Position(SiteSet, usize),
+    Star(SiteSet),
+    Repeat(SiteSet, usize),
 }
 
 /// A stateful Pauli-word pattern compatible with the original grammar.
 /// Dereferences to [`crate::Pattern`] for use with [`crate::Sum::trace`].
-/// Ordinary atoms reject lost sites; `_` and `[XYZ]?` accept them.
+/// Lost sites match only atoms containing `L` (including `_`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PauliPattern(pub(crate) crate::Pattern);
 

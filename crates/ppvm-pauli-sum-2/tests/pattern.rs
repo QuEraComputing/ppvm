@@ -39,7 +39,7 @@ fn parser_reports_malformed_input() {
         ("Z", PatternParseError::ExpectedDecoration),
         ("[]*", PatternParseError::EmptyAlternation),
         ("[X", PatternParseError::UnclosedAlternation),
-        ("[XL]*", PatternParseError::InvalidAlternation),
+        ("[XQ]*", PatternParseError::InvalidAlternation),
         ("Z{2", PatternParseError::UnclosedCount),
         ("Z{}", PatternParseError::ExpectedCount),
         ("Z{q}", PatternParseError::InvalidCountCharacter('q')),
@@ -148,7 +148,8 @@ fn parsed_readout_matches_fixed_readout_and_excludes_loss() {
     }
     let lost = LossyPauliWord::<u64>::from("L");
     assert!(PauliPattern::parse("_*").unwrap().matches(&lost));
-    assert!(PauliPattern::parse("[XYZ]?{1}").unwrap().matches(&lost));
+    assert!(!PauliPattern::parse("[XYZ]?{1}").unwrap().matches(&lost));
+    assert!(PauliPattern::parse("L0").unwrap().matches(&lost));
     assert!(!PauliPattern::parse("Z?*").unwrap().matches(&lost));
     let mut sum = PauliSum::<f64>::new(2);
     sum += ("XZ", 3.0);
@@ -182,8 +183,12 @@ fn constructors_preserve_live_only_sets_and_wildcards() {
             }
         }
     }
-    for text in ["_*", "[XYZ]?*"] {
-        assert_eq!(sum.trace(&PauliPattern::parse(text).unwrap()), 31.0);
+    for (text, expected) in [("_*", 31.0), ("[IXYZL]*", 31.0), ("[XYZ]?*", 15.0)] {
+        assert_eq!(
+            sum.trace(&PauliPattern::parse(text).unwrap()),
+            expected,
+            "{text}"
+        );
     }
 }
 
@@ -200,4 +205,66 @@ fn live_only_atoms_reject_loss_in_repeats_and_greedy_tails() {
             );
         }
     }
+}
+
+#[test]
+fn optional_adds_identity_uniformly() {
+    // `?` is union with `I`, so it never adds loss.
+    for (with_q, explicit) in [
+        ("X?*", "[IX]*"),
+        ("[XZ]?*", "[IXZ]*"),
+        ("[XYZ]?*", "[IXYZ]*"),
+        ("L?*", "[IL]*"),
+        ("_?*", "_*"),
+    ] {
+        assert_eq!(
+            PauliPattern::parse(with_q).unwrap(),
+            PauliPattern::parse(explicit).unwrap(),
+            "{with_q}"
+        );
+    }
+}
+
+#[test]
+fn loss_is_a_grammar_letter() {
+    let mut sum = LossyPauliSum::<f64>::new(1);
+    for (word, coeff) in [("I", 1.0), ("X", 2.0), ("Y", 4.0), ("Z", 8.0), ("L", 16.0)] {
+        sum += (word, coeff);
+    }
+    for (text, set, expected) in [
+        ("L0", SiteSet::L, 16.0),
+        ("L?0", SiteSet::L | SiteSet::I, 17.0),
+        ("[ZL]0", SiteSet::Z | SiteSet::L, 24.0),
+        ("[XYZL]0", SiteSet::NON_IDENTITY | SiteSet::L, 30.0),
+        ("[IXYZL]0", SiteSet::ANY, 31.0),
+    ] {
+        let parsed = PauliPattern::parse(text).unwrap();
+        assert_eq!(sum.trace(&parsed), expected, "{text}");
+        // Constructors accept every set, and Display round-trips it.
+        let built = PauliPattern::new([set], SiteSet::I);
+        assert_eq!(sum.trace(&built), expected, "{text}");
+        assert_eq!(
+            PauliPattern::parse(built.to_string()).unwrap(),
+            built,
+            "{text}"
+        );
+        assert_eq!(sum.trace(&Pattern::from(vec![set])), expected, "{text}");
+    }
+}
+
+#[test]
+fn enumeration_never_produces_loss() {
+    assert_eq!(
+        PauliPattern::parse("L0")
+            .unwrap()
+            .enumerate_matches::<u64>(2)
+            .count(),
+        0
+    );
+    let words: Vec<_> = PauliPattern::parse("[ZL]0")
+        .unwrap()
+        .enumerate_matches::<u64>(1)
+        .map(|word| word.to_string())
+        .collect();
+    assert_eq!(words, ["Z"]);
 }

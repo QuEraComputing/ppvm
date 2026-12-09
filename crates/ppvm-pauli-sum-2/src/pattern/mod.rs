@@ -5,7 +5,7 @@ mod data;
 mod display;
 mod enumerate;
 mod matches;
-pub(crate) use data::{Decorated, OpPattern};
+pub(crate) use data::Decorated;
 pub(crate) use matches::matches_decorations;
 mod parse;
 

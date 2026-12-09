@@ -5,9 +5,7 @@ use std::fmt;
 use std::iter::Peekable;
 use std::str::Chars;
 
-use ppvm_traits_2::Pauli;
-
-use super::data::{Decorated, OpPattern, PauliPattern, SiteSet};
+use super::data::{Decorated, PauliPattern, SiteSet};
 
 /// A typed Pauli-pattern parse failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,10 +24,12 @@ pub enum PatternParseError {
 impl fmt::Display for PatternParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ExpectedAtom => f.write_str("expected I, X, Y, Z, '_', or '['"),
+            Self::ExpectedAtom => f.write_str("expected I, X, Y, Z, L, '_', or '['"),
             Self::UnclosedAlternation => f.write_str("expected ']'"),
             Self::UnclosedCount => f.write_str("expected '}'"),
-            Self::InvalidAlternation => f.write_str("expected I, X, Y, Z, or ']' in alternation"),
+            Self::InvalidAlternation => {
+                f.write_str("expected I, X, Y, Z, L, or ']' in alternation")
+            }
             Self::EmptyAlternation => f.write_str("empty alternation"),
             Self::ExpectedDecoration => {
                 f.write_str("expected '*', '{count}', or an absolute position")
@@ -46,10 +46,10 @@ impl fmt::Display for PatternParseError {
 impl std::error::Error for PatternParseError {}
 
 impl PauliPattern {
-    /// Parse atoms `I`, `X`, `Y`, `Z`, `_` (any site), or `[XZ]` alternatives.
-    /// `?` adds identity; each atom needs `*`, `{count}`, or a zero-based position.
-    /// Stars match greedily without backtracking. Unspecified sites must be I.
-    /// `[IXYZ]` accepts only live sites; `_` and legacy `[XYZ]?` also accept loss.
+    /// Parse atoms `I`, `X`, `Y`, `Z`, `L` (lost), `_` (any site, `[IXYZL]`), or
+    /// `[XZ]` alternatives. `?` adds identity (not loss), so `[XYZ]?` is `[IXYZ]`.
+    /// Each atom needs `*`, `{count}`, or a zero-based position. Stars match
+    /// greedily without backtracking. Unspecified sites must be I.
     ///
     /// ```
     /// use ppvm_pauli_sum_2::{PauliPattern, PauliSum};
@@ -64,7 +64,7 @@ impl PauliPattern {
         while chars.peek().is_some() {
             let mut op = parse_atom(&mut chars)?;
             if chars.next_if_eq(&'?').is_some() {
-                op = op.optional();
+                op = op.union(SiteSet::I);
             }
             match chars.peek().copied() {
                 Some('*') => {
@@ -85,74 +85,38 @@ impl PauliPattern {
     }
 }
 
-fn parse_atom(chars: &mut Peekable<Chars<'_>>) -> Result<OpPattern, PatternParseError> {
+fn parse_atom(chars: &mut Peekable<Chars<'_>>) -> Result<SiteSet, PatternParseError> {
     match chars.next() {
-        Some('I') => Ok(OpPattern::Identity),
-        Some('X') => Ok(OpPattern::Single(Pauli::X)),
-        Some('Y') => Ok(OpPattern::Single(Pauli::Y)),
-        Some('Z') => Ok(OpPattern::Single(Pauli::Z)),
-        Some('_') => Ok(OpPattern::AnyPauliOrIdentity),
+        Some('_') => Ok(SiteSet::ANY),
         Some('[') => parse_alternation(chars),
-        _ => Err(PatternParseError::ExpectedAtom),
+        Some(ch) => letter_set(ch).ok_or(PatternParseError::ExpectedAtom),
+        None => Err(PatternParseError::ExpectedAtom),
     }
 }
 
-fn parse_alternation(chars: &mut Peekable<Chars<'_>>) -> Result<OpPattern, PatternParseError> {
+fn letter_set(ch: char) -> Option<SiteSet> {
+    match ch {
+        'I' => Some(SiteSet::I),
+        'X' => Some(SiteSet::X),
+        'Y' => Some(SiteSet::Y),
+        'Z' => Some(SiteSet::Z),
+        'L' => Some(SiteSet::L),
+        _ => None,
+    }
+}
+
+/// `[..]` is the union of its letters.
+fn parse_alternation(chars: &mut Peekable<Chars<'_>>) -> Result<SiteSet, PatternParseError> {
     let mut set = SiteSet(0);
-    let mut closed = false;
-    while let Some(ch) = chars.peek().copied() {
-        match ch {
-            ']' => {
-                chars.next();
-                closed = true;
-                break;
+    loop {
+        match chars.next() {
+            Some(']') if set.0 == 0 => return Err(PatternParseError::EmptyAlternation),
+            Some(']') => return Ok(set),
+            Some(ch) => {
+                set = set.union(letter_set(ch).ok_or(PatternParseError::InvalidAlternation)?);
             }
-            'I' => {
-                chars.next();
-                set = set.union(SiteSet::I);
-            }
-            'X' => {
-                chars.next();
-                set = set.union(SiteSet::X);
-            }
-            'Y' => {
-                chars.next();
-                set = set.union(SiteSet::Y);
-            }
-            'Z' => {
-                chars.next();
-                set = set.union(SiteSet::Z);
-            }
-            _ => return Err(PatternParseError::InvalidAlternation),
+            None => return Err(PatternParseError::UnclosedAlternation),
         }
-    }
-    if !closed {
-        return Err(PatternParseError::UnclosedAlternation);
-    }
-    if set.accepts(Pauli::I) {
-        let live = SiteSet(set.0 & !SiteSet::I.0);
-        if live.0 == 0 {
-            Ok(OpPattern::Identity)
-        } else if live == SiteSet::NON_IDENTITY {
-            Ok(OpPattern::AnyLivePauli)
-        } else {
-            op_from_nonidentity_set(live).map(OpPattern::optional)
-        }
-    } else {
-        op_from_nonidentity_set(set)
-    }
-}
-
-fn op_from_nonidentity_set(set: SiteSet) -> Result<OpPattern, PatternParseError> {
-    match set.0 {
-        0 => Err(PatternParseError::EmptyAlternation),
-        bits if bits == SiteSet::X.0 => Ok(OpPattern::Single(Pauli::X)),
-        bits if bits == SiteSet::Z.0 => Ok(OpPattern::Single(Pauli::Z)),
-        bits if bits == SiteSet::Y.0 => Ok(OpPattern::Single(Pauli::Y)),
-        bits if bits == (SiteSet::X.0 | SiteSet::Z.0) => Ok(OpPattern::Double(Pauli::X, Pauli::Z)),
-        bits if bits == (SiteSet::X.0 | SiteSet::Y.0) => Ok(OpPattern::Double(Pauli::X, Pauli::Y)),
-        bits if bits == (SiteSet::Z.0 | SiteSet::Y.0) => Ok(OpPattern::Double(Pauli::Z, Pauli::Y)),
-        _ => Ok(OpPattern::AnyNonIdentity),
     }
 }
 

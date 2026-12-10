@@ -401,3 +401,30 @@ fn direct_rekey_matches_word_conjugation() {
     twice.h(2);
     assert_eq!(twice, original);
 }
+
+#[test]
+fn in_place_products_reuse_tables_in_both_storage_modes() {
+    fn check<const MOVE: bool>() {
+        let mut lhs = HashMapStore::<PauliWord, Complex<f64>, MOVE>::with_capacity(64);
+        let mut rhs = HashMapStore::<PauliWord, Complex<f64>, MOVE>::with_capacity(2);
+        lhs.accumulate("X".into(), Complex::new(1.0, 0.0));
+        rhs.accumulate("I".into(), Complex::new(1.0, 0.0));
+        rhs.accumulate("Z".into(), Complex::new(1.0, 0.0));
+        let capacity = lhs.terms.capacity();
+        for _ in 0..4 {
+            let mut expected = HashMapStore::with_capacity(64);
+            lhs.multiply_into(&rhs, &mut expected);
+            lhs.multiply_in_place(&rhs);
+            assert_eq!(lhs.len(), expected.len());
+            for (key, coeff) in expected.iter() {
+                assert_eq!(lhs.get(&key), Some(coeff));
+            }
+            assert_eq!(lhs.terms.capacity(), capacity);
+            assert_eq!(lhs.auxiliary.capacity(), capacity);
+            assert!(lhs.auxiliary.is_empty());
+            assert!(lhs.buffer.is_empty());
+        }
+    }
+    check::<false>();
+    check::<true>();
+}

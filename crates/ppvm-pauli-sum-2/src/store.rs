@@ -21,6 +21,13 @@ pub trait StoreAlloc {
     fn clear(&mut self);
 }
 
+/// Replace storage with its distributive right product, retaining exact zeros.
+pub trait MultiplyInPlace: Support {
+    /// Read both original operands before replacing the left operand.
+    /// Implementations may reuse auxiliary storage; no reduction is performed.
+    fn multiply_in_place(&mut self, other: &Self);
+}
+
 /// Replace each key with a unique new key, optionally changing its coefficient.
 pub trait RekeyBijective: Support {
     /// The callback may update the coefficient in place and returns a replacement
@@ -191,6 +198,27 @@ where
     K: Indexable,
     C: Coefficient,
 {
+}
+
+impl<K, C, const PREFER_MOVED_REKEY: bool> MultiplyInPlace
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+where
+    K: Indexable + KeyProduct,
+    C: ImaginaryUnit,
+{
+    fn multiply_in_place(&mut self, other: &Self) {
+        // Keep the original terms readable until the product is complete.
+        let mut out = Self {
+            terms: std::mem::take(&mut self.auxiliary),
+            auxiliary: HashTable::new(),
+            buffer: Vec::new(),
+        };
+        out.terms.clear();
+        self.multiply_into(other, &mut out);
+        std::mem::swap(&mut self.terms, &mut out.terms);
+        out.terms.clear();
+        self.auxiliary = out.terms;
+    }
 }
 
 /// Absorbs each key product's phase into its coefficient, preserving exact zeros.

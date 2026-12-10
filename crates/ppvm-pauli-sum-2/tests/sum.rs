@@ -136,3 +136,11 @@ fn explicit_policies_need_neither_default_nor_clone() {
         assert_eq!(sum.policy().0, 2.0);
     }
 }
+
+#[test]
+fn consuming_iteration_round_trips_terms_including_zeros() {
+    let sum = PauliSum::<f64>::from_terms(2, [("XY".into(), 2.0), ("ZZ".into(), 0.0)]);
+    let expected = sum.clone();
+    assert_eq!(sum.clone().into_iter().len(), 2);
+    assert_eq!(PauliSum::<f64>::from_terms(2, sum), expected);
+}

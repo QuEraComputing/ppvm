@@ -89,6 +89,15 @@ pub struct HashMapStore<K, C, const PREFER_MOVED_REKEY: bool = false> {
     buffer: Vec<(K, C)>,
 }
 
+impl<K, C, const PREFER_MOVED_REKEY: bool> IntoIterator for HashMapStore<K, C, PREFER_MOVED_REKEY> {
+    type Item = (K, C);
+    type IntoIter = hashbrown::hash_table::IntoIter<(K, C)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.terms.into_iter()
+    }
+}
+
 impl<K: Clone, C: Clone, const PREFER_MOVED_REKEY: bool> Clone
     for HashMapStore<K, C, PREFER_MOVED_REKEY>
 {

@@ -37,7 +37,7 @@ jobs:
       # `mise exec -- hawkeye check`).
       - uses: jdx/mise-action@v2
 
-      # `ty` resolves third-party imports (numpy, bloqade, kirin, …) and the
+      # `ty` resolves third-party imports (such as numpy) and the
       # `ppvm_python_native` extension through the project venv, so it must
       # exist before the hooks run. This also builds the native module.
       - name: Sync Python environment

@@ -23,8 +23,6 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "bloqade-circuit>=0.15.5",
-    "kirin-toolchain~=0.22.2",
     "numpy>=2.2.6",
     "typing-extensions>=4.0",
 ]
@@ -67,7 +65,7 @@ ignore = [
 python-version = "3.12"
 
 [tool.ty.src]
-exclude = ["docs/"]
+exclude = ["docs/", "demo/"]
 
 [tool.pytest.ini_options]
 # Benchmarks (test/benchmarks/) only time when explicitly enabled via

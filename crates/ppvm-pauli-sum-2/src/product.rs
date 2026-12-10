@@ -7,11 +7,93 @@
 //! words have no product. Exact zeros stay stored; reduction and truncation are
 //! explicit. Results keep the left operand's policy and preserved keys.
 
-use std::ops::Mul;
+use std::ops::{Mul, MulAssign};
 
-use ppvm_traits_2::{ImaginaryUnit, KeyProduct, Multiply};
+use ppvm_pauli_word_2::{PauliStorage, PauliWord};
+use ppvm_traits_2::{ImaginaryUnit, KeyProduct, Multiply, Word};
 
-use crate::{StoreAlloc, Sum};
+use crate::{RekeyBijective, StoreAlloc, Sum};
+
+impl<A: PauliStorage, H, S, P> Sum<S, P>
+where
+    S: RekeyBijective<Key = PauliWord<A, H>>,
+    PauliWord<A, H>: KeyProduct + Word,
+    S::Coeff: ImaginaryUnit,
+{
+    /// Right-multiply every term by `rhs`, absorbing its Pauli phase into the coefficient.
+    /// Uses one bijective rekey pass, reusing auxiliary storage when available.
+    /// Zero coefficients, policy, and preserved keys remain intact; no reduction
+    /// or truncation is performed. Panics before mutation if widths differ.
+    /// Requires coefficients that can represent imaginary phases.
+    pub fn mul_word_assign(&mut self, rhs: &PauliWord<A, H>) {
+        assert_eq!(
+            self.n_sites(),
+            rhs.n_sites(),
+            "product requires equal widths"
+        );
+        // XOR with a fixed Pauli word is injective. A general KeyProduct need
+        // not be, so this fast path is restricted to ordinary Pauli words.
+        self.storage.rekey_bijective(|key, coeff| {
+            let (product, phase) = key.key_mul(rhs);
+            *coeff = phase.apply(coeff);
+            Some(product)
+        });
+    }
+}
+
+impl<A: PauliStorage, H, S, P> MulAssign<&PauliWord<A, H>> for Sum<S, P>
+where
+    S: RekeyBijective<Key = PauliWord<A, H>>,
+    PauliWord<A, H>: KeyProduct + Word,
+    S::Coeff: ImaginaryUnit,
+{
+    fn mul_assign(&mut self, rhs: &PauliWord<A, H>) {
+        self.mul_word_assign(rhs);
+    }
+}
+
+/// Real coefficients cannot represent the imaginary phases:
+/// ```compile_fail
+/// use ppvm_pauli_sum_2::{PauliSum, PauliWord};
+/// PauliSum::<f64>::new(1).mul_word_assign(&PauliWord::from("Y"));
+/// ```
+impl<A: PauliStorage, H, S, P> MulAssign<PauliWord<A, H>> for Sum<S, P>
+where
+    S: RekeyBijective<Key = PauliWord<A, H>>,
+    PauliWord<A, H>: KeyProduct + Word,
+    S::Coeff: ImaginaryUnit,
+{
+    fn mul_assign(&mut self, rhs: PauliWord<A, H>) {
+        self.mul_word_assign(&rhs);
+    }
+}
+
+impl<A: PauliStorage, H, S, P> Mul<&PauliWord<A, H>> for Sum<S, P>
+where
+    S: RekeyBijective<Key = PauliWord<A, H>>,
+    PauliWord<A, H>: KeyProduct + Word,
+    S::Coeff: ImaginaryUnit,
+{
+    type Output = Self;
+
+    fn mul(mut self, rhs: &PauliWord<A, H>) -> Self {
+        self.mul_word_assign(rhs);
+        self
+    }
+}
+
+impl<A: PauliStorage, H, S, P> Mul<PauliWord<A, H>> for Sum<S, P>
+where
+    S: RekeyBijective<Key = PauliWord<A, H>>,
+    PauliWord<A, H>: KeyProduct + Word,
+    S::Coeff: ImaginaryUnit,
+{
+    type Output = Self;
+
+    fn mul(self, rhs: PauliWord<A, H>) -> Self {
+        self.mul(&rhs)
+    }
+}
 
 /// Multiplies every pair of terms, so this costs `|self| · |rhs|` word products.
 /// Order matters, since Pauli words need not commute. Policies may differ; the

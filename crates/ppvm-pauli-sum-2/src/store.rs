@@ -21,12 +21,6 @@ pub trait StoreAlloc {
     fn clear(&mut self);
 }
 
-/// Insert terms with replacement rather than additive accumulation.
-pub trait InsertTerm: Support {
-    /// Replace an existing coefficient or insert a new term, retaining exact zeros.
-    fn insert_term(&mut self, key: Self::Key, coeff: Self::Coeff);
-}
-
 /// Replace storage with its distributive right product, retaining exact zeros.
 pub trait MultiplyInPlace: Support {
     /// Read both original operands before replacing the left operand.
@@ -101,22 +95,6 @@ impl<K, C, const PREFER_MOVED_REKEY: bool> IntoIterator for HashMapStore<K, C, P
 
     fn into_iter(self) -> Self::IntoIter {
         self.terms.into_iter()
-    }
-}
-
-impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> InsertTerm
-    for HashMapStore<K, C, PREFER_MOVED_REKEY>
-{
-    fn insert_term(&mut self, key: K, coeff: C) {
-        match self
-            .terms
-            .entry(key.key_hash(), |(k, _)| *k == key, |(k, _)| k.key_hash())
-        {
-            Entry::Occupied(mut entry) => entry.get_mut().1 = coeff,
-            Entry::Vacant(entry) => {
-                entry.insert((key, coeff));
-            }
-        }
     }
 }
 

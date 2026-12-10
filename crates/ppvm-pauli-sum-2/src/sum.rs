@@ -96,6 +96,19 @@ impl<S: Support, P> Sum<S, P> {
     }
 }
 
+impl<S, P> IntoIterator for Sum<S, P>
+where
+    S: Support + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
+    type Item = (S::Key, S::Coeff);
+    type IntoIter = S::IntoIter;
+
+    /// Consume the sum, yielding all stored terms in storage order, including zeros.
+    fn into_iter(self) -> Self::IntoIter {
+        self.storage.into_iter()
+    }
+}
+
 impl<S: Support, P> Sum<S, P>
 where
     S::Key: Word + Indexable,

@@ -149,6 +149,37 @@ where
     }
 }
 
+/// `self = self · rhs`, keeping the left policy and preserved keys.
+/// Panics if the widths differ.
+impl<S, P, P2> MulAssign<&Sum<S, P2>> for Sum<S, P>
+where
+    S: Multiply + StoreAlloc,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+{
+    fn mul_assign(&mut self, rhs: &Sum<S, P2>) {
+        assert_eq!(
+            self.n_sites(),
+            rhs.n_sites(),
+            "product requires equal widths"
+        );
+        let mut out = S::with_capacity(self.len().max(rhs.len()));
+        self.storage.multiply_into(&rhs.storage, &mut out);
+        self.storage = out;
+    }
+}
+
+impl<S, P, P2> MulAssign<Sum<S, P2>> for Sum<S, P>
+where
+    S: Multiply + StoreAlloc,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+{
+    fn mul_assign(&mut self, rhs: Sum<S, P2>) {
+        *self *= &rhs;
+    }
+}
+
 impl<S, P, P2> Mul<Sum<S, P2>> for &Sum<S, P>
 where
     S: Multiply + StoreAlloc,

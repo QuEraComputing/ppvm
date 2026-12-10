@@ -5,7 +5,7 @@ use hashbrown::{HashTable, hash_table::Entry};
 
 use ppvm_traits_2::{
     Accumulate, Coefficient, ImaginaryUnit, Indexable, KeyProduct, Multiply, Pair, Retain, Scale,
-    Support, TermBatch,
+    Support, TermBatch, TermProducer, TermSink,
 };
 
 /// Allocation and reuse of sparse-sum storage.
@@ -71,15 +71,18 @@ pub trait BranchInPlace: Support {
     );
 }
 
-/// Hash-map storage whose keys supply their own structural digests.
-/// Exact-zero coefficients remain present until [`Accumulate::reduce`] is called.
-/// Construction and cloning preallocate an empty second table for bijective
-/// rekeys. The tables swap roles after each pass, retaining both allocations.
-///
-/// The default borrows entries and clones coefficients during rekeys, which is
-/// faster for small numeric coefficients. Set `PREFER_MOVED_REKEY` to `true` for
-/// expensive-to-clone coefficients: `HashMapStore<Key, Coeff, true>` drains entries
-/// instead and skips partial rekeys. This choice is resolved at compile time.
+/// Replace support with the accumulated outputs of a term producer.
+pub trait ApplyProducer: Support {
+    /// Accumulate outputs from each original term once, then replace support.
+    /// Preserve emitted zeros; do not reduce or truncate. A producer panic
+    /// must leave the original support intact.
+    fn apply_producer(&mut self, producer: impl TermProducer<Self::Key, Self::Coeff>);
+}
+
+/// Hash storage using structural key digests; zeros survive until [`Accumulate::reduce`].
+/// Construction and cloning preallocate a second table for reuse during rekeys.
+/// Rekeys clone coefficients by default. Set `PREFER_MOVED_REKEY` to `true` to
+/// move expensive coefficients instead, bypassing partial rekeys.
 #[derive(Debug)]
 pub struct HashMapStore<K, C, const PREFER_MOVED_REKEY: bool = false> {
     terms: HashTable<(K, C)>,
@@ -187,6 +190,38 @@ where
 
     fn reduce(&mut self) {
         self.terms.retain(|(_, coeff)| !coeff.is_zero());
+    }
+}
+
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> ApplyProducer
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
+    fn apply_producer(&mut self, producer: impl TermProducer<K, C>) {
+        // Accumulate in the spare table; a producer panic leaves the input intact.
+        let mut output = Self {
+            terms: std::mem::take(&mut self.auxiliary),
+            auxiliary: HashTable::new(),
+            buffer: Vec::new(),
+        };
+        output
+            .terms
+            .reserve(self.terms.len(), |(key, _)| key.key_hash());
+        for (key, coeff) in self.terms.iter() {
+            producer.produce(key, coeff, &mut output);
+        }
+
+        std::mem::swap(&mut self.terms, &mut output.terms);
+        output.terms.clear();
+        self.auxiliary = output.terms;
+    }
+}
+
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> TermSink<K, C>
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
+    #[inline(always)]
+    fn push(&mut self, key: K, coeff: C) {
+        self.accumulate(key, coeff);
     }
 }
 

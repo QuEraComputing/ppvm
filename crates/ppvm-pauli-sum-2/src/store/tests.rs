@@ -7,8 +7,31 @@ use ppvm_pauli_word_2::PauliWord;
 use ppvm_traits_2::{KeyBatch, TermSink, Word};
 
 use super::*;
+use crate::RekeyProducer;
 
 type Store = HashMapStore<PauliWord, f64>;
+
+#[test]
+fn producers_reuse_the_spare_table() {
+    fn check<const MOVE: bool>() {
+        let mut store = HashMapStore::<PauliWord, f64, MOVE>::with_capacity(4);
+        store.accumulate("X".into(), 1.0);
+        let identity = |key: &PauliWord, coeff: &f64| (*key, *coeff);
+        let capacities = (store.terms.capacity(), store.auxiliary.capacity());
+        for _ in 0..2 {
+            store.apply_producer(RekeyProducer::new(identity));
+            assert_eq!(
+                (store.terms.capacity(), store.auxiliary.capacity()),
+                capacities
+            );
+            assert!(store.auxiliary.is_empty());
+            assert_eq!(store.buffer.capacity(), 0);
+        }
+        assert_eq!(store.get(&"X".into()), Some(1.0));
+    }
+    check::<false>();
+    check::<true>();
+}
 
 #[test]
 fn rekey_ownership_is_selected_by_storage() {

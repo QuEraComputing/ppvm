@@ -23,8 +23,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "bloqade-circuit>=0.15.5",
-    "kirin-toolchain~=0.22.2",
+    "bloqade-circuit>=0.16.0",
+    "kirin-toolchain~=0.23.0",
     "numpy>=2.2.6",
     "typing-extensions>=4.0",
 ]

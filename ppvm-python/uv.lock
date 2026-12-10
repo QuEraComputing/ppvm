@@ -25,24 +25,8 @@ wheels = [
 ]
 
 [[package]]
-name = "beliefmatching"
-version = "0.2.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "ldpc" },
-    { name = "numpy" },
-    { name = "pymatching" },
-    { name = "sinter" },
-    { name = "stim" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/43/e4/5b5cc731a4507c7243a90c786390041ceb69dbe304ee17debd589049b6a0/beliefmatching-0.2.0.tar.gz", hash = "sha256:915175fc6ab4b73cfb948774ef06d71abc045a189dfb21cdf3dbd69389b111cc", size = 13472, upload-time = "2025-06-28T21:19:44.485Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/48/49f5bc2a7ac44226d07381ac553f44966bcee1f4c17d3688d960023ac228/beliefmatching-0.2.0-py3-none-any.whl", hash = "sha256:601e5511e34acd00daad6f421a229aa60f3ff58a1c8800f416b2ffa236c7a22a", size = 12740, upload-time = "2025-06-28T21:19:43.487Z" },
-]
-
-[[package]]
 name = "bloqade-circuit"
-version = "0.15.5"
+version = "0.16.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "bloqade-decoders" },
@@ -54,25 +38,25 @@ dependencies = [
     { name = "rich" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/32/6b/30ee9d1362aadef38f4fb0ddf4a2f8016d0ef9f8c9ad25083039350494a4/bloqade_circuit-0.15.5.tar.gz", hash = "sha256:4fb3ddf3640885c31bd28dc79b4aa0e282ae3ceb0bb78399efb1af7eacf5c7ff", size = 529109, upload-time = "2026-10-28T08:45:19.483Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/56/8e1faab76e12ad90a9752e7f43f6a91fe68dafcd0b373a3a78573072b9f3/bloqade_circuit-0.16.1.tar.gz", hash = "sha256:2b58168f52f359ea09c6420b5d86a4e149bbdd7ed7528419ac94da7629dacf5f", size = 614541, upload-time = "2026-12-10T16:00:06.973Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/59/e0/2732ac06eb9bb89ca36d82554d93ed8594e9c645420d2a67e1fd2ea093c5/bloqade_circuit-0.15.5-py3-none-any.whl", hash = "sha256:75395639951c6cdaa3911e79b2ff147ce94d892439dd086b5dd8e707afd892c5", size = 321939, upload-time = "2026-10-28T08:45:17.723Z" },
+    { url = "https://files.pythonhosted.org/packages/24/2e/4a4b84c41bf84f63015b5b27a49a7e0f4fa115f12d1acaeedc134cb19373/bloqade_circuit-0.16.1-py3-none-any.whl", hash = "sha256:973fd0bc7b83f9d6f1b2f0f878812a512abd5cf77cb39d1be9446f1dab3ff8dc", size = 418637, upload-time = "2026-12-10T16:00:05.184Z" },
 ]
 
 [[package]]
 name = "bloqade-decoders"
-version = "0.5.1"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "beliefmatching" },
     { name = "kirin-toolchain" },
     { name = "ldpc" },
     { name = "numpy" },
+    { name = "scipy" },
     { name = "stim" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fe/6b/4cc21123a2884486ab69f2f1fa345f7e4a224a598f5c6a2e513eac6088e7/bloqade_decoders-0.5.1.tar.gz", hash = "sha256:142aff76c98dfb698ce4a13e0c5987614f5be3f8f540439e10cd064523409a7b", size = 137940, upload-time = "2026-03-04T15:57:32.16Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/4c/aff9666a85ac11e0089f64d5e2b14c5531c34161bad1caf84fb4824b9a53/bloqade_decoders-0.8.0.tar.gz", hash = "sha256:91c8056687c44b4ec8fa772c1419a37e8176727e9a851534409dccfcbb009153", size = 174290, upload-time = "2026-12-08T20:49:06.595Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/d3/a7f60dacebc1bb03293546849569764698be197fad6b785f08c6276f96f0/bloqade_decoders-0.5.1-py3-none-any.whl", hash = "sha256:ac58437519160548fd7b8ea8895be3f7d81d1d2097d60c0f3fd5d5442d499bf3", size = 17015, upload-time = "2026-03-04T15:57:30.912Z" },
+    { url = "https://files.pythonhosted.org/packages/15/6b/ccbf9705ed47f4b4c59d14b2fe0e37fbe347a0f91d85dfb7c6537af022e7/bloqade_decoders-0.8.0-py3-none-any.whl", hash = "sha256:f25b4930903c0efcec8f035d1cf0d1490e04a77be24b57962d5e181d877e17da", size = 39783, upload-time = "2026-12-08T20:49:05.549Z" },
 ]
 
 [[package]]
@@ -97,8 +81,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bloqade-circuit", specifier = ">=0.15.5" },
-    { name = "kirin-toolchain", specifier = "~=0.22.2" },
+    { name = "bloqade-circuit", specifier = ">=0.16.0" },
+    { name = "kirin-toolchain", specifier = "~=0.23.0" },
     { name = "numpy", specifier = ">=2.2.6" },
     { name = "typing-extensions", specifier = ">=4.0" },
 ]
@@ -282,7 +266,7 @@ wheels = [
 
 [[package]]
 name = "kirin-toolchain"
-version = "0.22.11"
+version = "0.23.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beartype" },
@@ -290,9 +274,9 @@ dependencies = [
     { name = "rich" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4c/b6/768047b9bc4858b8ab51342ad464e34f8667cdbb864a1e91e9ecbbc17a42/kirin_toolchain-0.22.11.tar.gz", hash = "sha256:c4a725d40329aabd70aa26eed180c3fcd97c48e828a7b46a3909506af4ae8179", size = 1251166, upload-time = "2026-05-08T15:35:50.501Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/86/3021e6b44dab724a25faa9f95f03b712211c551681ed66d6e611dd45da79/kirin_toolchain-0.23.0.tar.gz", hash = "sha256:253b97d349d1f4b948825073d0f9a7b65284b0ddbc6db11dc332686ac4575b35", size = 1330322, upload-time = "2026-12-07T18:53:48.87Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/2f/5ac78fb8b495883dd3496b4b395334e1c6d7f9deac2cc18e667332e07012/kirin_toolchain-0.22.11-py3-none-any.whl", hash = "sha256:9d65975ef27ead55b82c3a592f1597dea8d7e7095da106c033492c6e6af4fd3b", size = 258663, upload-time = "2026-05-08T15:35:48.53Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/b1/e8bdae1cecccbe54dc8dc91664c2f65d76abbc2f0403e013ab24f6b424ef/kirin_toolchain-0.23.0-py3-none-any.whl", hash = "sha256:2874d6e8c2b0538c75489ae285cb68c73be1b2693ce525af928005b9e0210608", size = 294427, upload-time = "2026-12-07T18:53:47.37Z" },
 ]
 
 [[package]]
@@ -975,16 +959,14 @@ wheels = [
 
 [[package]]
 name = "pyqrack-cpu"
-version = "1.89.0"
+version = "2.31.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/8b/f4/2f327e1be091b44b346ae461987dea87ead1be4ddced94d2456336505990/pyqrack_cpu-1.89.0.tar.gz", hash = "sha256:f9483868405affc00e413ad9a654cfaf70f18445dd17066888cc379ba78c768e", size = 56254, upload-time = "2026-04-25T17:10:42.196Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/7f/c53a1bc97fd5b4772c346d3df74f249cd98440a784cfccc42ac7360f0361/pyqrack_cpu-2.31.0.tar.gz", hash = "sha256:488755cab430bf1e4b8141b9d913a92bdd2d9c88f37fcc72ee2862fb4550a24a", size = 92783, upload-time = "2026-11-18T15:33:21.929Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/44/35/6a1610c95ffb81d6007350ca975eaed083e0e1dc513dd7e440029ffb85ae/pyqrack_cpu-1.89.0-py3-none-macosx_14_0_arm64.whl", hash = "sha256:2dd33531cc97f1e82a0da77a8724c41f11745100432591eaaea2d8bb59fbf4d4", size = 1902045, upload-time = "2026-04-25T17:10:10.083Z" },
-    { url = "https://files.pythonhosted.org/packages/99/a9/900987ab5530c9b2d17dfbd40772125e468ed67eed604fac24e079c9444f/pyqrack_cpu-1.89.0-py3-none-macosx_15_0_arm64.whl", hash = "sha256:3b75ca238a8dd0c016ab31d3545d5bdb21c7459ef102942ae82b166fc80919fe", size = 1883866, upload-time = "2026-04-25T17:10:12.528Z" },
-    { url = "https://files.pythonhosted.org/packages/84/4e/ac999a9a9aadee19d3c46d42a3a1cbe088e207b3537f0be8b34644b3cdae/pyqrack_cpu-1.89.0-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:7c719e7fd3038a4e891faa1c865a8b23b9a6c3fb7375777b4de2e87678a2a275", size = 2071105, upload-time = "2026-04-25T17:10:14.855Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/52/2c4ebafcc1113f086dcabe54060e42c94cea5c04cd83b794ee1eae0860bb/pyqrack_cpu-1.89.0-py3-none-manylinux_2_35_x86_64.whl", hash = "sha256:ca92f8c3d34708c5625c928518ba5a5144dc463e6f9c9f786465d231c3ca4cba", size = 3078459, upload-time = "2026-04-25T17:10:17.528Z" },
-    { url = "https://files.pythonhosted.org/packages/2f/77/2d62203d1e6589656f69a9e238daad018fbe7c3c61e10aa491b2e818dd1c/pyqrack_cpu-1.89.0-py3-none-manylinux_2_39_x86_64.whl", hash = "sha256:46bc2808c36f7ea1b45ec019890268f94cbce275a3a640ae0f96d135af2c594a", size = 3032387, upload-time = "2026-04-25T17:10:20.351Z" },
-    { url = "https://files.pythonhosted.org/packages/e5/88/8ed6132343afeb0f31f22c58b246f029e46e6ef4abdc538aadd63bf0eba5/pyqrack_cpu-1.89.0-py3-none-win_amd64.whl", hash = "sha256:03a65d64131cbb4c2e31298de94c4372a7d90b61454839975a1d9c321a6091f7", size = 807305, upload-time = "2026-04-25T17:10:22.824Z" },
+    { url = "https://files.pythonhosted.org/packages/06/93/28bdbcfef43f6027b6ba3cc182d81a1d582c9c963d8a0f428954dec6e825/pyqrack_cpu-2.31.0-py3-none-macosx_15_0_arm64.whl", hash = "sha256:ae0cf541ab97ee17fe7e68cc8997bf7786c19480cc0533dabb11bb84b51033ac", size = 2098720, upload-time = "2026-11-18T15:33:00.709Z" },
+    { url = "https://files.pythonhosted.org/packages/37/2a/1779a51af18af94679e017a33db5cca7b97b60454a3152232a14ad2ecb39/pyqrack_cpu-2.31.0-py3-none-manylinux_2_35_x86_64.whl", hash = "sha256:eb06a71e2b0a99de913dcebfca1f99138956c54523e6d8660c7a90fecc694c48", size = 3279827, upload-time = "2026-11-18T15:33:04.319Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/e3/f29eaa11f0d3ad99b109cc78e11d2b1613456d8a172b69847191350ec978/pyqrack_cpu-2.31.0-py3-none-manylinux_2_39_x86_64.whl", hash = "sha256:b1c3772e47ef629c9dda04eafe3b09be9b22ece448ea15d838c1378eaa857500", size = 3253713, upload-time = "2026-11-18T15:33:06.751Z" },
+    { url = "https://files.pythonhosted.org/packages/44/39/fe7647e0b855dd8c9207095d5cc78351ee9ffd4532e777a339354dbe46a4/pyqrack_cpu-2.31.0-py3-none-win_amd64.whl", hash = "sha256:332d0945c11d3372befefe6261f9eedb146ad65e28048c1e553438031fa8b816", size = 917705, upload-time = "2026-11-18T15:33:08.394Z" },
 ]
 
 [[package]]

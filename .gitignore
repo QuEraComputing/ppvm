@@ -6,6 +6,8 @@
 .uv/
 .worktrees/
 *__pycache__*
+# Kirin >= 0.23 caches compiled kernels beside their source files.
+__kirincache__/
 profile.json.gz
 
 # mkdocs build output and cache

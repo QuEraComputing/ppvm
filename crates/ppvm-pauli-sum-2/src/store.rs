@@ -92,6 +92,25 @@ pub struct HashMapStore<K, C, const PREFER_MOVED_REKEY: bool = false> {
     buffer: Vec<(K, C)>,
 }
 
+impl<K, C, const PREFER_MOVED_REKEY: bool> HashMapStore<K, C, PREFER_MOVED_REKEY> {
+    /// Build replacement terms in the spare table, then swap them into place.
+    /// The original terms remain intact if building the replacement panics.
+    #[inline(always)]
+    fn rebuild(&mut self, build: impl FnOnce(&Self, &mut Self)) {
+        let mut output = Self {
+            terms: std::mem::take(&mut self.auxiliary),
+            auxiliary: HashTable::new(),
+            buffer: Vec::new(),
+        };
+        // A caught rekey panic can leave partial output in the spare table.
+        output.terms.clear();
+        build(self, &mut output);
+        std::mem::swap(&mut self.terms, &mut output.terms);
+        output.terms.clear();
+        self.auxiliary = output.terms;
+    }
+}
+
 impl<K, C, const PREFER_MOVED_REKEY: bool> IntoIterator for HashMapStore<K, C, PREFER_MOVED_REKEY> {
     type Item = (K, C);
     type IntoIter = hashbrown::hash_table::IntoIter<(K, C)>;
@@ -197,22 +216,14 @@ impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> ApplyProducer
     for HashMapStore<K, C, PREFER_MOVED_REKEY>
 {
     fn apply_producer(&mut self, producer: impl TermProducer<K, C>) {
-        // Accumulate in the spare table; a producer panic leaves the input intact.
-        let mut output = Self {
-            terms: std::mem::take(&mut self.auxiliary),
-            auxiliary: HashTable::new(),
-            buffer: Vec::new(),
-        };
-        output
-            .terms
-            .reserve(self.terms.len(), |(key, _)| key.key_hash());
-        for (key, coeff) in self.terms.iter() {
-            producer.produce(key, coeff, &mut output);
-        }
-
-        std::mem::swap(&mut self.terms, &mut output.terms);
-        output.terms.clear();
-        self.auxiliary = output.terms;
+        self.rebuild(|input, output| {
+            output
+                .terms
+                .reserve(input.terms.len(), |(key, _)| key.key_hash());
+            for (key, coeff) in input.terms.iter() {
+                producer.produce(key, coeff, output);
+            }
+        });
     }
 }
 
@@ -251,17 +262,7 @@ where
     C: ImaginaryUnit,
 {
     fn multiply_in_place(&mut self, other: &Self) {
-        // Keep the original terms readable until the product is complete.
-        let mut out = Self {
-            terms: std::mem::take(&mut self.auxiliary),
-            auxiliary: HashTable::new(),
-            buffer: Vec::new(),
-        };
-        out.terms.clear();
-        self.multiply_into(other, &mut out);
-        std::mem::swap(&mut self.terms, &mut out.terms);
-        out.terms.clear();
-        self.auxiliary = out.terms;
+        self.rebuild(|input, output| input.multiply_into(other, output));
     }
 }
 

@@ -12,6 +12,40 @@ use crate::RekeyProducer;
 type Store = HashMapStore<PauliWord, f64>;
 
 #[test]
+fn rebuild_discards_outputs_left_by_a_panicking_rekey() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    for multiply in [false, true] {
+        let mut store = HashMapStore::<PauliWord, Complex<f64>>::with_capacity(2);
+        store.accumulate("X".into(), Complex::new(1.0, 0.0));
+        store.accumulate("Z".into(), Complex::new(2.0, 0.0));
+        let mut visited = 0;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            store.rekey_bijective(|_, _| {
+                visited += 1;
+                assert!(visited < 2, "stop after the first output");
+                None
+            });
+        }));
+        assert!(result.is_err());
+
+        if multiply {
+            let mut identity = HashMapStore::with_capacity(1);
+            identity.accumulate("I".into(), Complex::new(1.0, 0.0));
+            store.multiply_in_place(&identity);
+        } else {
+            store.apply_producer(RekeyProducer::new(
+                |key: &PauliWord, coeff: &Complex<f64>| (*key, *coeff),
+            ));
+        }
+        assert_eq!(store.len(), 2);
+        assert_eq!(store.get(&"X".into()), Some(Complex::new(1.0, 0.0)));
+        assert_eq!(store.get(&"Z".into()), Some(Complex::new(2.0, 0.0)));
+        assert!(store.auxiliary.is_empty());
+    }
+}
+
+#[test]
 fn producers_reuse_the_spare_table() {
     fn check<const MOVE: bool>() {
         let mut store = HashMapStore::<PauliWord, f64, MOVE>::with_capacity(4);

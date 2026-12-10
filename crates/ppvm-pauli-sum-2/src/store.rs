@@ -208,7 +208,7 @@ where
     }
 
     fn reduce(&mut self) {
-        self.terms.retain(|(_, coeff)| !coeff.is_zero());
+        self.retain(|_, coeff| !coeff.is_zero());
     }
 }
 
@@ -242,9 +242,7 @@ where
     C: Coefficient,
 {
     fn scale(&mut self, scalar: &C) {
-        for (_, coeff) in self.terms.iter_mut() {
-            *coeff *= scalar;
-        }
+        self.update_coefficients(|_, coeff| *coeff *= scalar);
     }
 }
 
@@ -385,11 +383,11 @@ impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> SignFlipByKey
     for HashMapStore<K, C, PREFER_MOVED_REKEY>
 {
     fn flip_sign_by_key(&mut self, negate: impl Fn(&K) -> bool) {
-        for (key, coeff) in self.terms.iter_mut() {
+        self.update_coefficients(|key, coeff| {
             if negate(key) {
                 coeff.mul_sign_assign(-1);
             }
-        }
+        });
     }
 }
 

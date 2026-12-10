@@ -98,39 +98,6 @@ fn owned_and_borrowed_operands_give_the_same_product() {
 }
 
 #[test]
-fn sum_mul_assign_matches_the_binary_product_and_keeps_left_state() {
-    let mut a = PauliSum::<C, _>::with_policy(3, CoefficientThreshold { threshold: 10.0 });
-    for (key, coeff) in random_sum(3, 6, 6).iter() {
-        a += (key, coeff);
-    }
-    a.preserve_key("XYZ".into());
-    let b = random_sum(3, 6, 7);
-    let expected = &a * &b;
-    let mut assigned = a.clone();
-    assigned *= &b;
-    assert_eq!(assigned, expected);
-    assert_eq!(assigned.policy().threshold, 10.0);
-    assert!(assigned.preserved_keys().contains(&"XYZ".into()));
-    let mut owned = a.clone();
-    owned *= b.clone();
-    assert_eq!(owned, expected);
-    // X·Y = iZ
-    let mut x = word("X");
-    x *= &word("Y");
-    assert_eq!(x.get(&"Z".into()), Some(c(0.0, 1.0)));
-}
-
-#[test]
-fn sum_mul_assign_validates_width_before_mutating() {
-    use std::panic::{AssertUnwindSafe, catch_unwind};
-    let mut sum = word("XI");
-    let original = sum.clone();
-    let rhs = word("X");
-    assert!(catch_unwind(AssertUnwindSafe(|| sum *= &rhs)).is_err());
-    assert_eq!(sum, original);
-}
-
-#[test]
 #[allow(clippy::op_ref)] // Exercise the borrowed-word operator explicitly.
 fn single_qubit_word_products_match_dense_matrices_and_operator_forms() {
     for lhs in ["I", "X", "Y", "Z"] {

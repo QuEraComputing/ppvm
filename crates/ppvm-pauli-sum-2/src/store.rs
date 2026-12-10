@@ -5,7 +5,7 @@ use hashbrown::{HashTable, hash_table::Entry};
 
 use ppvm_traits_2::{
     Accumulate, Coefficient, ImaginaryUnit, Indexable, KeyProduct, Multiply, Pair, Retain, Scale,
-    Support, TermBatch,
+    Support, TermBatch, TermProducer, TermSink,
 };
 
 /// Allocation and reuse of sparse-sum storage.
@@ -71,15 +71,18 @@ pub trait BranchInPlace: Support {
     );
 }
 
-/// Hash-map storage whose keys supply their own structural digests.
-/// Exact-zero coefficients remain present until [`Accumulate::reduce`] is called.
-/// Construction and cloning preallocate an empty second table for bijective
-/// rekeys. The tables swap roles after each pass, retaining both allocations.
-///
-/// The default borrows entries and clones coefficients during rekeys, which is
-/// faster for small numeric coefficients. Set `PREFER_MOVED_REKEY` to `true` for
-/// expensive-to-clone coefficients: `HashMapStore<Key, Coeff, true>` drains entries
-/// instead and skips partial rekeys. This choice is resolved at compile time.
+/// Replace support with the accumulated outputs of a term producer.
+pub trait ApplyProducer: Support {
+    /// Accumulate outputs from each original term once, then replace support.
+    /// Preserve emitted zeros; do not reduce or truncate. A producer panic
+    /// must leave the original support intact.
+    fn apply_producer(&mut self, producer: impl TermProducer<Self::Key, Self::Coeff>);
+}
+
+/// Hash storage using structural key digests; zeros survive until [`Accumulate::reduce`].
+/// Construction and cloning preallocate a second table for reuse during rekeys.
+/// Rekeys clone coefficients by default. Set `PREFER_MOVED_REKEY` to `true` to
+/// move expensive coefficients instead, bypassing partial rekeys.
 #[derive(Debug)]
 pub struct HashMapStore<K, C, const PREFER_MOVED_REKEY: bool = false> {
     terms: HashTable<(K, C)>,
@@ -87,6 +90,25 @@ pub struct HashMapStore<K, C, const PREFER_MOVED_REKEY: bool = false> {
     auxiliary: HashTable<(K, C)>,
     // Empty between operations; buffers partial rekeys or generated terms.
     buffer: Vec<(K, C)>,
+}
+
+impl<K, C, const PREFER_MOVED_REKEY: bool> HashMapStore<K, C, PREFER_MOVED_REKEY> {
+    /// Build replacement terms in the spare table, then swap them into place.
+    /// The original terms remain intact if building the replacement panics.
+    #[inline(always)]
+    fn rebuild(&mut self, build: impl FnOnce(&Self, &mut Self)) {
+        let mut output = Self {
+            terms: std::mem::take(&mut self.auxiliary),
+            auxiliary: HashTable::new(),
+            buffer: Vec::new(),
+        };
+        // A caught rekey panic can leave partial output in the spare table.
+        output.terms.clear();
+        build(self, &mut output);
+        std::mem::swap(&mut self.terms, &mut output.terms);
+        output.terms.clear();
+        self.auxiliary = output.terms;
+    }
 }
 
 impl<K, C, const PREFER_MOVED_REKEY: bool> IntoIterator for HashMapStore<K, C, PREFER_MOVED_REKEY> {
@@ -186,7 +208,31 @@ where
     }
 
     fn reduce(&mut self) {
-        self.terms.retain(|(_, coeff)| !coeff.is_zero());
+        self.retain(|_, coeff| !coeff.is_zero());
+    }
+}
+
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> ApplyProducer
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
+    fn apply_producer(&mut self, producer: impl TermProducer<K, C>) {
+        self.rebuild(|input, output| {
+            output
+                .terms
+                .reserve(input.terms.len(), |(key, _)| key.key_hash());
+            for (key, coeff) in input.terms.iter() {
+                producer.produce(key, coeff, output);
+            }
+        });
+    }
+}
+
+impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> TermSink<K, C>
+    for HashMapStore<K, C, PREFER_MOVED_REKEY>
+{
+    #[inline(always)]
+    fn push(&mut self, key: K, coeff: C) {
+        self.accumulate(key, coeff);
     }
 }
 
@@ -196,9 +242,7 @@ where
     C: Coefficient,
 {
     fn scale(&mut self, scalar: &C) {
-        for (_, coeff) in self.terms.iter_mut() {
-            *coeff *= scalar;
-        }
+        self.update_coefficients(|_, coeff| *coeff *= scalar);
     }
 }
 
@@ -216,17 +260,7 @@ where
     C: ImaginaryUnit,
 {
     fn multiply_in_place(&mut self, other: &Self) {
-        // Keep the original terms readable until the product is complete.
-        let mut out = Self {
-            terms: std::mem::take(&mut self.auxiliary),
-            auxiliary: HashTable::new(),
-            buffer: Vec::new(),
-        };
-        out.terms.clear();
-        self.multiply_into(other, &mut out);
-        std::mem::swap(&mut self.terms, &mut out.terms);
-        out.terms.clear();
-        self.auxiliary = out.terms;
+        self.rebuild(|input, output| input.multiply_into(other, output));
     }
 }
 
@@ -349,11 +383,11 @@ impl<K: Indexable, C: Coefficient, const PREFER_MOVED_REKEY: bool> SignFlipByKey
     for HashMapStore<K, C, PREFER_MOVED_REKEY>
 {
     fn flip_sign_by_key(&mut self, negate: impl Fn(&K) -> bool) {
-        for (key, coeff) in self.terms.iter_mut() {
+        self.update_coefficients(|key, coeff| {
             if negate(key) {
                 coeff.mul_sign_assign(-1);
             }
-        }
+        });
     }
 }
 

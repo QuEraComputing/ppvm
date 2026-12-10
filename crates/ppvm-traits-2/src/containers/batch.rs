@@ -308,6 +308,20 @@ pub trait TermSink<K, C> {
     fn push(&mut self, key: K, coeff: C);
 }
 
+/// Transform one borrowed input term into zero or more output terms.
+/// Producers read through `&self` so backends may distribute independent inputs.
+pub trait TermProducer<K, C>: Send + Sync {
+    /// Emit this input's outputs; emitting nothing removes the input term.
+    fn produce<S: TermSink<K, C>>(&self, key: &K, coeff: &C, sink: &mut S);
+}
+
+impl<K, C> TermSink<K, C> for Vec<(K, C)> {
+    #[inline]
+    fn push(&mut self, key: K, coeff: C) {
+        Vec::push(self, (key, coeff));
+    }
+}
+
 impl<W, C> TermSink<W, C> for TermBatch<W, C> {
     #[inline]
     fn push(&mut self, key: W, coeff: C) {

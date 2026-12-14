@@ -20,7 +20,7 @@ impl<F> RekeyProducer<F> {
 
 impl<K, C, F> TermProducer<K, C> for RekeyProducer<F>
 where
-    F: Fn(&K, &C) -> (K, C) + Send + Sync,
+    F: Fn(&K, &C) -> (K, C),
 {
     #[inline(always)]
     fn produce<S: TermSink<K, C>>(&self, key: &K, coeff: &C, sink: &mut S) {

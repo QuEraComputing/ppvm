@@ -309,8 +309,7 @@ pub trait TermSink<K, C> {
 }
 
 /// Transform one borrowed input term into zero or more output terms.
-/// Producers read through `&self` so backends may distribute independent inputs.
-pub trait TermProducer<K, C>: Send + Sync {
+pub trait TermProducer<K, C> {
     /// Emit this input's outputs; emitting nothing removes the input term.
     fn produce<S: TermSink<K, C>>(&self, key: &K, coeff: &C, sink: &mut S);
 }

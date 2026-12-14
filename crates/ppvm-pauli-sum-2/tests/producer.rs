@@ -7,6 +7,18 @@ use ppvm_pauli_sum_2::{CoefficientThreshold, PauliSum, PauliWord, RekeyProducer}
 use ppvm_traits_2::{TermProducer, TermSink};
 
 #[test]
+fn rekey_accepts_non_send_and_non_sync_captures() {
+    let mut sum = PauliSum::<f64>::from_terms(1, [("X".into(), 2.0)]);
+    let target = std::rc::Rc::new(PauliWord::from("Z"));
+
+    sum.apply(RekeyProducer::new(move |_: &PauliWord, coeff: &f64| {
+        (*target, *coeff)
+    }));
+
+    assert_eq!(sum.get(&"Z".into()), Some(2.0));
+}
+
+#[test]
 fn rekey_replaces_support_without_reducing_or_truncating() {
     let mut sum = PauliSum::from_terms_with_policy(
         1,

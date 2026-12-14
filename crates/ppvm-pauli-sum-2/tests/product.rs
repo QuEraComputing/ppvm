@@ -96,3 +96,108 @@ fn owned_and_borrowed_operands_give_the_same_product() {
     assert_eq!(&a * b.clone(), expected);
     assert_eq!((a * b).policy().threshold, 10.0);
 }
+
+#[test]
+#[allow(clippy::op_ref)] // Exercise the borrowed-word operator explicitly.
+fn single_qubit_word_products_match_dense_matrices_and_operator_forms() {
+    for lhs in ["I", "X", "Y", "Z"] {
+        for rhs in ["I", "X", "Y", "Z"] {
+            let original = word(lhs);
+            let key: PauliWord = rhs.into();
+            let mut product = original.clone();
+            product.mul_word_assign(&key);
+            assert_matrix_eq(
+                &dense(&product),
+                &matmul(&dense(&original), &dense(&word(rhs))),
+            );
+            let mut assigned = original.clone();
+            assigned *= key;
+            assert_eq!(assigned, product);
+            assigned = original.clone();
+            assigned *= &key;
+            assert_eq!(assigned, product);
+            assert_eq!(original.clone() * key, product);
+            assert_eq!(original * &key, product);
+        }
+    }
+}
+
+#[test]
+fn multiqubit_word_products_match_dense_matrices_and_square_to_identity() {
+    for seed in 1..=8 {
+        let original = random_sum(3, 16, seed);
+        let mut product = original.clone();
+        let rhs: PauliWord = "XYZ".into();
+        product *= rhs;
+        assert_eq!(product.len(), original.len());
+        assert_matrix_eq(
+            &dense(&product),
+            &matmul(&dense(&original), &dense(&word("XYZ"))),
+        );
+        product *= rhs;
+        assert_eq!(product, original);
+    }
+}
+
+#[test]
+fn word_products_preserve_zeros_policy_and_preserved_keys() {
+    let mut sum = PauliSum::<C, _>::with_capacity(1, CoefficientThreshold { threshold: 10.0 }, 8);
+    sum += ("X", c(0.0, 0.0));
+    sum += ("Z", c(1.0, 2.0));
+    sum.preserve_key("X".into());
+    let capacity = sum.capacity();
+    let preserved = sum.preserved_keys().clone();
+    sum *= PauliWord::from("Y");
+    assert_eq!(sum.len(), 2);
+    assert_eq!(sum.get(&"Z".into()), Some(c(0.0, 0.0)));
+    assert_eq!(sum.get(&"X".into()), Some(c(2.0, -1.0)));
+    assert_eq!(sum.policy().threshold, 10.0);
+    assert_eq!(sum.preserved_keys(), &preserved);
+    assert_eq!(sum.capacity(), capacity);
+}
+
+#[test]
+fn word_products_validate_width_before_mutating_even_empty_sums() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    for mut sum in [word("XI"), CSum::new(2)] {
+        let original = sum.clone();
+        for rhs in ["X", "III"] {
+            let result = catch_unwind(AssertUnwindSafe(|| sum.mul_word_assign(&rhs.into())));
+            assert!(result.is_err());
+            assert_eq!(sum, original);
+        }
+    }
+    let mut empty = CSum::new(2);
+    empty *= PauliWord::from("XY");
+    assert!(empty.is_empty());
+    let mut zero_width = word("");
+    zero_width *= PauliWord::from("");
+    assert_eq!(zero_width, word(""));
+}
+
+#[test]
+fn word_products_support_wide_words_and_both_rekey_modes() {
+    use ppvm_pauli_sum_2::{HashMapStore, NoPolicy, Sum};
+    fn check<const MOVED: bool>() {
+        type W = PauliWord<[u64; 2]>;
+        let mut sum = Sum::<HashMapStore<W, C, MOVED>>::with_capacity(65, NoPolicy, 4);
+        let mut lhs = "I".repeat(65);
+        lhs.replace_range(0..1, "X");
+        lhs.replace_range(64..65, "X");
+        let mut rhs = "I".repeat(65);
+        rhs.replace_range(0..1, "Y");
+        rhs.replace_range(64..65, "Y");
+        let mut expected = "I".repeat(65);
+        expected.replace_range(0..1, "Z");
+        expected.replace_range(64..65, "Z");
+        sum += (lhs.as_str(), c(1.0, 0.0));
+        let original = sum.clone();
+        let rhs = W::from(rhs.as_str());
+        sum *= rhs;
+        assert_eq!(sum.get(&W::from(expected.as_str())), Some(c(-1.0, 0.0)));
+        sum *= rhs;
+        assert_eq!(sum, original);
+    }
+    check::<false>();
+    check::<true>();
+}

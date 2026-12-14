@@ -32,9 +32,19 @@ impl<S: Accumulate, P> AddAssign<&Self> for Sum<S, P> {
     }
 }
 
-impl<S: Accumulate, P> AddAssign<Self> for Sum<S, P> {
+impl<S, P> AddAssign<Self> for Sum<S, P>
+where
+    S: Accumulate + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
     fn add_assign(&mut self, rhs: Self) {
-        *self += &rhs;
+        assert_eq!(
+            self.n_sites(),
+            rhs.n_sites(),
+            "addition requires equal widths"
+        );
+        for (key, coeff) in rhs {
+            self.storage.accumulate(key, coeff);
+        }
     }
 }
 
@@ -47,11 +57,15 @@ impl<S: Accumulate, P> Add<&Self> for Sum<S, P> {
     }
 }
 
-impl<S: Accumulate, P> Add<Self> for Sum<S, P> {
+impl<S, P> Add<Self> for Sum<S, P>
+where
+    S: Accumulate + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
     type Output = Self;
 
-    fn add(self, rhs: Self) -> Self {
-        self + &rhs
+    fn add(mut self, rhs: Self) -> Self {
+        self += rhs;
+        self
     }
 }
 
@@ -63,7 +77,10 @@ impl<S: Accumulate + Clone, P: Clone> Add<&Sum<S, P>> for &Sum<S, P> {
     }
 }
 
-impl<S: Accumulate + Clone, P: Clone> Add<Sum<S, P>> for &Sum<S, P> {
+impl<S, P: Clone> Add<Sum<S, P>> for &Sum<S, P>
+where
+    S: Accumulate + Clone + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
     type Output = Sum<S, P>;
 
     fn add(self, rhs: Sum<S, P>) -> Self::Output {
@@ -84,9 +101,19 @@ impl<S: Accumulate, P> SubAssign<&Self> for Sum<S, P> {
     }
 }
 
-impl<S: Accumulate, P> SubAssign<Self> for Sum<S, P> {
+impl<S, P> SubAssign<Self> for Sum<S, P>
+where
+    S: Accumulate + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
     fn sub_assign(&mut self, rhs: Self) {
-        *self -= &rhs;
+        assert_eq!(
+            self.n_sites(),
+            rhs.n_sites(),
+            "subtraction requires equal widths"
+        );
+        for (key, coeff) in rhs {
+            self.storage.accumulate(key, -coeff);
+        }
     }
 }
 
@@ -99,11 +126,15 @@ impl<S: Accumulate, P> Sub<&Self> for Sum<S, P> {
     }
 }
 
-impl<S: Accumulate, P> Sub<Self> for Sum<S, P> {
+impl<S, P> Sub<Self> for Sum<S, P>
+where
+    S: Accumulate + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
     type Output = Self;
 
-    fn sub(self, rhs: Self) -> Self {
-        self - &rhs
+    fn sub(mut self, rhs: Self) -> Self {
+        self -= rhs;
+        self
     }
 }
 
@@ -115,7 +146,10 @@ impl<S: Accumulate + Clone, P: Clone> Sub<&Sum<S, P>> for &Sum<S, P> {
     }
 }
 
-impl<S: Accumulate + Clone, P: Clone> Sub<Sum<S, P>> for &Sum<S, P> {
+impl<S, P: Clone> Sub<Sum<S, P>> for &Sum<S, P>
+where
+    S: Accumulate + Clone + IntoIterator<Item = (S::Key, S::Coeff)>,
+{
     type Output = Sum<S, P>;
 
     fn sub(self, rhs: Sum<S, P>) -> Self::Output {

@@ -82,6 +82,10 @@ fn width_errors_happen_before_mutation_including_empty_sums() {
         assert_eq!(left, original);
         assert!(catch_unwind(AssertUnwindSafe(|| left -= &right)).is_err());
         assert_eq!(left, original);
+        assert!(catch_unwind(AssertUnwindSafe(|| left += right.clone())).is_err());
+        assert_eq!(left, original);
+        assert!(catch_unwind(AssertUnwindSafe(|| left -= right)).is_err());
+        assert_eq!(left, original);
     }
     assert!(catch_unwind(AssertUnwindSafe(|| left += ("XX", 1.0))).is_err());
     assert_eq!(left, original);

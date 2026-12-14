@@ -201,3 +201,97 @@ fn word_products_support_wide_words_and_both_rekey_modes() {
     check::<false>();
     check::<true>();
 }
+
+#[test]
+fn destination_and_in_place_products_match_dense_multiplication() {
+    for seed in 1..=8 {
+        let a = random_sum(3, 12, seed);
+        let b = random_sum(3, 12, seed + 100);
+        let expected = matmul(&dense(&a), &dense(&b));
+        let mut destination = random_sum(3, 5, seed + 200);
+        let initial = dense(&destination);
+        for count in 1..=2 {
+            a.multiply_into(&b, &mut destination);
+            let accumulated: Vec<_> = initial
+                .iter()
+                .zip(&expected)
+                .map(|(x, y)| *x + *y * count as f64)
+                .collect();
+            assert_matrix_eq(&dense(&destination), &accumulated);
+        }
+        let mut product = a.clone();
+        product.multiply_in_place(&b);
+        assert_matrix_eq(&dense(&product), &expected);
+        product = a.clone();
+        product *= &b;
+        assert_matrix_eq(&dense(&product), &expected);
+        product = a;
+        product *= b;
+        assert_matrix_eq(&dense(&product), &expected);
+    }
+}
+
+#[test]
+fn destination_and_in_place_products_preserve_zeros_and_metadata() {
+    let a = &word("X") + &word("Z");
+    let b = &word("X") - &word("Z");
+    let mut destination =
+        PauliSum::<C, _>::with_policy(1, CoefficientThreshold { threshold: 10.0 });
+    destination.preserve_key("X".into());
+    a.multiply_into(&b, &mut destination);
+    assert_eq!(destination.len(), 2);
+    assert_eq!(destination.get(&"I".into()), Some(c(0.0, 0.0)));
+    assert_eq!(destination.get(&"Y".into()), Some(c(0.0, 2.0)));
+    assert_eq!(destination.policy().threshold, 10.0);
+    assert!(destination.preserved_keys().contains(&"X".into()));
+    let mut original = PauliSum::<C, _>::with_policy(1, CoefficientThreshold { threshold: 10.0 });
+    original += ("X", c(1.0, 0.0));
+    original += ("Z", c(1.0, 0.0));
+    original.preserve_key("X".into());
+    for owned in [false, true] {
+        let mut product = original.clone();
+        if owned {
+            product *= b.clone();
+        } else {
+            product *= &b;
+        }
+        assert_eq!(product, destination);
+        assert_eq!(product.policy().threshold, 10.0);
+        assert!(product.preserved_keys().contains(&"X".into()));
+    }
+}
+
+#[test]
+fn product_methods_validate_all_widths_before_mutation() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    for empty in [false, true] {
+        let a = if empty { CSum::new(1) } else { word("X") };
+        let b = CSum::new(2);
+        let mut destination = word("Y");
+        let before = destination.clone();
+        assert!(catch_unwind(AssertUnwindSafe(|| a.multiply_into(&b, &mut destination))).is_err());
+        assert_eq!(destination, before);
+        assert!(catch_unwind(AssertUnwindSafe(|| b.multiply_into(&b, &mut destination))).is_err());
+        assert_eq!(destination, before);
+        let mut product = a.clone();
+        assert!(catch_unwind(AssertUnwindSafe(|| product.multiply_in_place(&b))).is_err());
+        assert_eq!(product, a);
+    }
+}
+
+#[test]
+fn product_methods_handle_empty_and_zero_site_sums() {
+    let a = word("X");
+    let empty = CSum::new(1);
+    let mut destination = word("Y");
+    a.multiply_into(&empty, &mut destination);
+    empty.multiply_into(&a, &mut destination);
+    assert_eq!(destination, word("Y"));
+    destination *= &empty;
+    assert!(destination.is_empty());
+    destination *= &a;
+    assert!(destination.is_empty());
+    let mut scalar = word("");
+    scalar *= &word("");
+    assert_eq!(scalar, word(""));
+}

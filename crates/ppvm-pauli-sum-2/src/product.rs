@@ -5,14 +5,80 @@
 //! product's residual phase `i^k` is absorbed into the coefficient. This needs a
 //! coefficient ring with an imaginary unit, so real-coefficient sums and lossy
 //! words have no product. Exact zeros stay stored; reduction and truncation are
-//! explicit. Results keep the left operand's policy and preserved keys.
+//! explicit. Products retain the destination's policy and preserved keys.
 
 use std::ops::{Mul, MulAssign};
 
 use ppvm_pauli_word_2::{PauliStorage, PauliWord};
 use ppvm_traits_2::{ImaginaryUnit, KeyProduct, Multiply, Word};
 
-use crate::{RekeyBijective, StoreAlloc, Sum};
+use crate::{MultiplyInPlace, RekeyBijective, StoreAlloc, Sum};
+
+impl<S, P> Sum<S, P>
+where
+    S: Multiply,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+{
+    /// Accumulate `self * rhs` into `acc`, retaining its policy and preserved keys.
+    /// Exact zeros remain stored; no reduction or truncation is performed.
+    /// Panics before mutation unless all three widths agree.
+    pub fn multiply_into<P2, P3>(&self, rhs: &Sum<S, P2>, acc: &mut Sum<S, P3>) {
+        assert_eq!(
+            self.n_sites(),
+            rhs.n_sites(),
+            "product requires equal widths"
+        );
+        assert_eq!(
+            self.n_sites(),
+            acc.n_sites(),
+            "product requires equal widths"
+        );
+        self.storage.multiply_into(&rhs.storage, &mut acc.storage);
+    }
+}
+
+impl<S, P> Sum<S, P>
+where
+    S: MultiplyInPlace,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+{
+    /// Replace `self` with `self * rhs`, retaining its policy and preserved keys.
+    /// Reuses auxiliary storage when supported by the backend.
+    /// Exact zeros remain stored; no reduction or truncation is performed.
+    /// Panics before mutation if widths differ.
+    pub fn multiply_in_place<P2>(&mut self, rhs: &Sum<S, P2>) {
+        assert_eq!(
+            self.n_sites(),
+            rhs.n_sites(),
+            "product requires equal widths"
+        );
+        self.storage.multiply_in_place(&rhs.storage);
+    }
+}
+
+impl<S, P, P2> MulAssign<&Sum<S, P2>> for Sum<S, P>
+where
+    S: MultiplyInPlace,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+{
+    fn mul_assign(&mut self, rhs: &Sum<S, P2>) {
+        self.multiply_in_place(rhs);
+    }
+}
+
+impl<S, P, P2> MulAssign<Sum<S, P2>> for Sum<S, P>
+where
+    S: MultiplyInPlace,
+    S::Key: KeyProduct,
+    S::Coeff: ImaginaryUnit,
+{
+    fn mul_assign(&mut self, rhs: Sum<S, P2>) {
+        self.multiply_in_place(&rhs);
+    }
+}
 
 impl<A: PauliStorage, H, S, P> Sum<S, P>
 where

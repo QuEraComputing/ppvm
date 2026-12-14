@@ -161,10 +161,10 @@ const tableauCode = stripDocstring(tableauGhz);
       <section class="install-pane" data-install-pane="python" role="tabpanel">
         <p>
           We recommend <a href="https://docs.astral.sh/uv/">uv</a> for managing
-          your Python environment. The native extension compiles automatically
-          on install.
+          your Python environment. Prebuilt wheels are published on PyPI for
+          Linux, macOS, and Windows.
         </p>
-<pre><code class="language-bash">uv add git+https://github.com/QuEraComputing/ppvm.git#subdirectory=ppvm-python</code></pre>
+<pre><code class="language-bash">uv add bloqade-ppvm</code></pre>
         <a class="install-pane-link" href={`${base}/quickstart/python`}>Continue to the Python Quick Start →</a>
       </section>
 
@@ -175,10 +175,10 @@ const tableauCode = stripDocstring(tableauGhz);
           layer on top.
         </p>
 <pre><code class="language-toml">[dependencies]
-ppvm-pauli-sum = {`{ git = "https://github.com/QuEraComputing/ppvm" }`}
-ppvm-tableau = {`{ git = "https://github.com/QuEraComputing/ppvm" }`}
-ppvm-stim    = {`{ git = "https://github.com/QuEraComputing/ppvm" }`}
-ppvm-sym     = {`{ git = "https://github.com/QuEraComputing/ppvm" }`}</code></pre>
+ppvm-pauli-sum = "0.4"
+ppvm-tableau   = "0.4"
+ppvm-stim      = "0.4"
+ppvm-sym       = "0.4"</code></pre>
         <p class="install-pane-note">
           Requires Rust edition 2024. Set
           <code>RUSTFLAGS="-C target-feature=+aes"</code> to use the faster

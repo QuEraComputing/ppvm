@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/QuEraComputing/ppvm/compare/v0.4.1...v0.5.0) - 2026-12-10
+
+### Removed
+
+- *(python)* [**breaking**] `ppvm.squin_interpreter` and the `GeneralizedTableauSimulator` and `GeneralizedTableauSimulatorTask` exports. The simulator moves to bloqade-circuit as `bloqade.ppvm`, so `bloqade-ppvm` no longer depends on `kirin-toolchain` or `bloqade-circuit` ([#331](https://github.com/QuEraComputing/ppvm/pull/331))
+
+### Other
+
+- install from PyPI and crates.io instead of git ([#328](https://github.com/QuEraComputing/ppvm/pull/328))
+
 ## [0.4.1](https://github.com/QuEraComputing/ppvm/compare/v0.4.0...v0.4.1) - 2026-11-19
 
 ### Fixed

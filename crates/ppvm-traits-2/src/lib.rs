@@ -17,7 +17,7 @@ pub use arithmetic::{Angle, Coefficient, Halvable};
 pub use containers::{
     Accumulate, Columnar, IdentityBuildHasher, IdentityHasher, Indexable, KeyBatch, KeyColumn,
     KeyColumnMut, LossColumn, Multiply, Pair, PauliColumn, Retain, Scale, Support, TermBatch,
-    TermSink,
+    TermProducer, TermSink,
 };
 pub use gates::{
     AmplitudeDamping, ApplyGateRule, AsymmetricLossChannel, Bits, CRx, Clifford, CliffordBatch,

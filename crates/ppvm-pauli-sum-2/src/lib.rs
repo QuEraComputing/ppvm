@@ -10,6 +10,7 @@ mod noise;
 mod ops;
 mod pattern;
 mod policy;
+mod producer;
 mod product;
 mod projection;
 mod readout;
@@ -21,10 +22,11 @@ pub use pattern::{EnumMatchesPauliPattern, PatternParseError, PatternSite, Pauli
 pub use policy::{
     CoefficientThreshold, CombinedPolicy, MaxLossWeight, MaxPauliWeight, NoPolicy, Policy,
 };
+pub use producer::RekeyProducer;
 pub use readout::{Pattern, SiteSet};
 pub use store::{
-    BranchInPlace, HashMapStore, MultiplyInPlace, RekeyBijective, SignFlipByKey, StoreAlloc,
-    UpdateCoefficients,
+    ApplyProducer, BranchInPlace, HashMapStore, MultiplyInPlace, RekeyBijective, SignFlipByKey,
+    StoreAlloc, UpdateCoefficients,
 };
 pub use sum::{PreserveSet, Sum};
 

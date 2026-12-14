@@ -7,8 +7,65 @@ use ppvm_pauli_word_2::PauliWord;
 use ppvm_traits_2::{KeyBatch, TermSink, Word};
 
 use super::*;
+use crate::RekeyProducer;
 
 type Store = HashMapStore<PauliWord, f64>;
+
+#[test]
+fn rebuild_discards_outputs_left_by_a_panicking_rekey() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    for multiply in [false, true] {
+        let mut store = HashMapStore::<PauliWord, Complex<f64>>::with_capacity(2);
+        store.accumulate("X".into(), Complex::new(1.0, 0.0));
+        store.accumulate("Z".into(), Complex::new(2.0, 0.0));
+        let mut visited = 0;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            store.rekey_bijective(|_, _| {
+                visited += 1;
+                assert!(visited < 2, "stop after the first output");
+                None
+            });
+        }));
+        assert!(result.is_err());
+
+        if multiply {
+            let mut identity = HashMapStore::with_capacity(1);
+            identity.accumulate("I".into(), Complex::new(1.0, 0.0));
+            store.multiply_in_place(&identity);
+        } else {
+            store.apply_producer(RekeyProducer::new(
+                |key: &PauliWord, coeff: &Complex<f64>| (*key, *coeff),
+            ));
+        }
+        assert_eq!(store.len(), 2);
+        assert_eq!(store.get(&"X".into()), Some(Complex::new(1.0, 0.0)));
+        assert_eq!(store.get(&"Z".into()), Some(Complex::new(2.0, 0.0)));
+        assert!(store.auxiliary.is_empty());
+    }
+}
+
+#[test]
+fn producers_reuse_the_spare_table() {
+    fn check<const MOVE: bool>() {
+        let mut store = HashMapStore::<PauliWord, f64, MOVE>::with_capacity(4);
+        store.accumulate("X".into(), 1.0);
+        let identity = |key: &PauliWord, coeff: &f64| (*key, *coeff);
+        let capacities = (store.terms.capacity(), store.auxiliary.capacity());
+        for _ in 0..2 {
+            store.apply_producer(RekeyProducer::new(identity));
+            assert_eq!(
+                (store.terms.capacity(), store.auxiliary.capacity()),
+                capacities
+            );
+            assert!(store.auxiliary.is_empty());
+            assert_eq!(store.buffer.capacity(), 0);
+        }
+        assert_eq!(store.get(&"X".into()), Some(1.0));
+    }
+    check::<false>();
+    check::<true>();
+}
 
 #[test]
 fn rekey_ownership_is_selected_by_storage() {

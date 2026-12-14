@@ -5,7 +5,7 @@ mod common;
 
 use approx::assert_abs_diff_eq;
 use common::{dense, random_sum};
-use ppvm_pauli_sum_2::{LossyPauliSum, Pattern, PauliSum, SiteSet};
+use ppvm_pauli_sum_2::{LossyPauliSum, Pattern, PauliPattern, PauliSum, SiteSet};
 use ppvm_traits_2::{Clifford, LossChannel, Projection, RotationOne};
 
 #[test]
@@ -65,6 +65,11 @@ fn zero_state_readout_checks_all_packed_words_and_loss() {
         }
         let terms = sum.len();
         assert_eq!(sum.trace(&Pattern::zero_state(width)), expected);
+        assert_eq!(sum.trace(&PauliPattern::zero_state()), expected);
+        assert_eq!(
+            sum.trace(&PauliPattern::parse(format!("Z?{{{width}}}")).unwrap()),
+            expected
+        );
         assert_eq!(sum.len(), terms, "readout must not mutate the sum");
         assert_eq!(sum.trace(&vec![SiteSet::I; width].into()), 2.0);
     }

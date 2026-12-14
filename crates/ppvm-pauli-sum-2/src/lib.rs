@@ -8,6 +8,7 @@ mod display;
 mod loss;
 mod noise;
 mod ops;
+mod pattern;
 mod policy;
 mod product;
 mod projection;
@@ -16,6 +17,7 @@ mod rotation;
 mod store;
 mod sum;
 
+pub use pattern::{EnumMatchesPauliPattern, PatternParseError, PatternSite, PauliPattern};
 pub use policy::{
     CoefficientThreshold, CombinedPolicy, MaxLossWeight, MaxPauliWeight, NoPolicy, Policy,
 };

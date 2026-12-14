@@ -89,6 +89,7 @@ fn repeated_rekeys_preserve_zeros_and_reuse_storage() {
             }
         };
         let capacities = (store.terms.capacity(), store.auxiliary.capacity());
+        assert_eq!(store.capacity(), capacities.0);
         assert!(capacities.0 >= capacity && capacities.1 >= capacity);
         store.rekey_bijective_partial(|_, _| None);
         assert_eq!(store.buffer.capacity(), 0);
@@ -104,6 +105,7 @@ fn repeated_rekeys_preserve_zeros_and_reuse_storage() {
         assert_eq!(store.get(&z), Some(2.0));
         assert_eq!(store.get(&"I".into()), Some(3.0));
         assert!(store.auxiliary.is_empty());
+        assert_eq!(store.capacity(), store.terms.capacity());
         assert_eq!(
             (store.auxiliary.capacity(), store.terms.capacity()),
             capacities

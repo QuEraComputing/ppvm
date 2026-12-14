@@ -11,11 +11,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 #[test]
 fn empty_sums_retain_their_width() {
     let mut sum = PauliSum::<f64>::with_capacity(3, NoPolicy, 8);
+    let capacity = sum.capacity();
+    assert!(capacity >= 8);
     assert_eq!(sum.n_sites(), 3);
     assert!(sum.is_empty());
     sum.add_term("XYZ".into(), 2.0);
+    assert_eq!(sum.capacity(), capacity);
     let mut cloned = sum.clone();
     sum.clear();
+    assert_eq!(sum.capacity(), capacity);
+    assert_eq!(cloned.capacity(), capacity);
     assert_eq!(sum.n_sites(), 3);
     assert!(sum.is_empty());
     assert_eq!(cloned.get(&"XYZ".into()), Some(2.0));

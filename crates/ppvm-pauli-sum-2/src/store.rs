@@ -13,6 +13,10 @@ pub trait StoreAlloc {
     /// Allocate storage for at least `capacity` terms.
     fn with_capacity(capacity: usize) -> Self;
 
+    /// Total number of terms the primary storage can hold without reallocating.
+    /// Excludes auxiliary tables and temporary buffers.
+    fn capacity(&self) -> usize;
+
     /// Remove all terms while retaining allocated capacity.
     fn clear(&mut self);
 }
@@ -91,6 +95,10 @@ impl<K: Clone, C: Clone, const PREFER_MOVED_REKEY: bool> Clone
 }
 
 impl<K, C, const PREFER_MOVED_REKEY: bool> StoreAlloc for HashMapStore<K, C, PREFER_MOVED_REKEY> {
+    fn capacity(&self) -> usize {
+        self.terms.capacity()
+    }
+
     fn with_capacity(capacity: usize) -> Self {
         Self {
             terms: HashTable::with_capacity(capacity),

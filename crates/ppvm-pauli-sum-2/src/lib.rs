@@ -18,7 +18,7 @@ mod rotation;
 mod store;
 mod sum;
 
-pub use pattern::{EnumMatchesPauliPattern, PatternParseError, PatternSite, PauliPattern};
+pub use pattern::{EnumMatchesPauliPattern, PatternParseError, PauliPattern};
 pub use policy::{
     CoefficientThreshold, CombinedPolicy, MaxLossWeight, MaxPauliWeight, NoPolicy, Policy,
 };

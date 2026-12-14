@@ -3,7 +3,7 @@
 
 use ppvm_traits_2::{PauliBits, loss::LossInfo};
 
-use super::data::{Decorated, PatternSite, PauliPattern, SiteSet};
+use super::data::{Decorated, PauliPattern, SiteSet};
 
 impl PauliPattern {
     /// Build a pattern with `prefix` at absolute sites and a repeating tail.
@@ -30,11 +30,7 @@ impl PauliPattern {
     }
 
     /// Whether `word` is accepted, using the original greedy matcher.
-    pub fn matches<W>(&self, word: &W) -> bool
-    where
-        W: PauliBits + LossInfo,
-        W::Site: PatternSite,
-    {
+    pub fn matches<W: PauliBits + LossInfo>(&self, word: &W) -> bool {
         matches_decorations(self.decorations(), word)
     }
 }

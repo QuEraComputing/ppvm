@@ -9,6 +9,6 @@ pub(crate) use data::Decorated;
 pub(crate) use matches::matches_decorations;
 mod parse;
 
-pub use data::{PatternSite, PauliPattern};
+pub use data::PauliPattern;
 pub use enumerate::EnumMatchesPauliPattern;
 pub use parse::PatternParseError;

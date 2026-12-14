@@ -179,6 +179,9 @@ where
             rhs.n_sites(),
             "product requires equal widths"
         );
+        if self.is_empty() || rhs.is_empty() {
+            return self.empty_like(0);
+        }
         let mut out = self.empty_like(self.len().max(rhs.len()));
         self.storage.multiply_into(&rhs.storage, &mut out.storage);
         out

@@ -54,7 +54,11 @@ fn products_satisfy_ring_identities() {
     assert_eq!(&identity * &a, a);
     assert_eq!(&a * &identity, a);
     let zero = CSum::new(3);
-    assert!((&a * &zero).is_empty() && (&zero * &a).is_empty());
+    for product in [&a * &zero, &zero * &a] {
+        assert!(product.is_empty());
+        assert_eq!(product.capacity(), 0);
+        assert_eq!(product.n_sites(), 3);
+    }
 }
 
 #[test]
@@ -63,6 +67,11 @@ fn products_keep_zeros_and_the_left_policy_without_truncating() {
     a += ("X", c(1.0, 0.0));
     a += ("Z", c(1.0, 0.0));
     a.preserve_key("X".into());
+    let empty = &a * CSum::new(1);
+    assert_eq!(empty.policy(), a.policy());
+    assert_eq!(empty.preserved_keys(), a.preserved_keys());
+    assert_eq!(empty.capacity(), 0);
+
     let mut b = CSum::new(1);
     b += ("X", c(1.0, 0.0));
     b += ("Z", c(-1.0, 0.0));

@@ -19,7 +19,7 @@
 //! | `readout/trace_{zero,fixed,parsed}`              | `trace`: zero-state fast path, general matcher |
 //! | `readout/{get,overlap,project_z}`                | lookups, pairwise scan, `Projection` |
 //!
-//! These run at `1024` terms (cache-resident) and `65536` (memory-bound),
+//! These run at `1024` distinct terms (cache-resident) and `65536` (memory-bound),
 //! reporting throughput per input term. The support is synthetic: local words
 //! on 64 qubits covering the centre site the gates act on, with log-uniform
 //! coefficients in `[1e-8, 1]`. Inputs are cloned outside the timed region.
@@ -45,7 +45,7 @@ use ppvm_traits_2::{
     AmplitudeDamping, Clifford, CliffordBatch, CorrelatedLossChannel, Depolarizing, Depolarizing2,
     KeyProduct, LossChannel, Projection, RotXY, RotationOne, RotationTwo,
 };
-use std::hint::black_box;
+use std::{collections::HashSet, hint::black_box};
 
 type Sum = PauliSum<f64, CoefficientThreshold>;
 type CSum = PauliSum<Complex<f64>>;
@@ -55,23 +55,34 @@ const CENTRE: usize = N / 2;
 /// Drops roughly half of the coefficients.
 const THRESHOLD: CoefficientThreshold = CoefficientThreshold { threshold: 1e-4 };
 
-/// Like a propagated local observable: a window of 1..=16 random non-identity
-/// sites covering `CENTRE`; magnitudes log-uniform in `[1e-8, 1]`, random sign.
-fn local_terms(n_terms: usize, seed: u64) -> impl Iterator<Item = (PauliWord, f64)> {
+/// A window of 1..=16 random non-identity sites covering `CENTRE`.
+fn local_word(rng: &mut Rng) -> PauliWord {
+    let width = 1 + rng.below(16);
+    let start = CENTRE + 1 - width + rng.below(width);
+    let word: String = (0..N)
+        .map(|q| match (start..start + width).contains(&q) {
+            true => ['X', 'Y', 'Z'][rng.below(3)],
+            false => 'I',
+        })
+        .collect();
+    PauliWord::from(word.as_str())
+}
+
+/// `n_terms` distinct local words, like a propagated local observable, with
+/// magnitudes log-uniform in `[1e-8, 1]` and random sign.
+fn local_terms(n_terms: usize, seed: u64) -> Vec<(PauliWord, f64)> {
     let mut rng = Rng::new(seed);
-    (0..n_terms).map(move |_| {
-        let width = 1 + rng.below(16);
-        let start = CENTRE + 1 - width + rng.below(width);
-        let word: String = (0..N)
-            .map(|q| match q >= start && q < start + width {
-                true => ['X', 'Y', 'Z'][rng.below(3)],
-                false => 'I',
-            })
-            .collect();
-        let magnitude = 10f64.powf(-8.0 * (rng.next() >> 11) as f64 / (1u64 << 53) as f64);
-        let sign = if rng.next() & 1 == 0 { 1.0 } else { -1.0 };
-        (PauliWord::from(word.as_str()), sign * magnitude)
-    })
+    let mut seen = HashSet::new();
+    let mut terms = Vec::with_capacity(n_terms);
+    while terms.len() < n_terms {
+        let word = local_word(&mut rng);
+        if seen.insert(word) {
+            let magnitude = 10f64.powf(-8.0 * (rng.next() >> 11) as f64 / (1u64 << 53) as f64);
+            let sign = if rng.next() & 1 == 0 { 1.0 } else { -1.0 };
+            terms.push((word, sign * magnitude));
+        }
+    }
+    terms
 }
 
 fn state(n_terms: usize, seed: u64) -> Sum {
@@ -79,7 +90,9 @@ fn state(n_terms: usize, seed: u64) -> Sum {
 }
 
 fn complex_state(n_terms: usize, seed: u64) -> CSum {
-    let terms = local_terms(n_terms, seed).map(|(w, c)| (w, Complex::new(c, 0.0)));
+    let terms = local_terms(n_terms, seed)
+        .into_iter()
+        .map(|(w, c)| (w, Complex::new(c, 0.0)));
     CSum::from_terms(N, terms)
 }
 
@@ -87,13 +100,16 @@ fn complex_state(n_terms: usize, seed: u64) -> CSum {
 /// neighbour in the next: in the Heisenberg picture loss branches only from
 /// lost keys.
 fn lossy_state(n_terms: usize, seed: u64) -> LossyPauliSum<f64, CoefficientThreshold> {
-    let terms = local_terms(n_terms, seed).enumerate().map(|(i, (w, c))| {
-        let mut w: Vec<char> = w.to_string().chars().collect();
-        if i % 4 < 2 {
-            w[CENTRE + i % 4] = 'L';
-        }
-        (LossyPauliWord::from(w.into_iter().collect::<String>()), c)
-    });
+    let terms = local_terms(n_terms, seed)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (w, c))| {
+            let mut w: Vec<char> = w.to_string().chars().collect();
+            if i % 4 < 2 {
+                w[CENTRE + i % 4] = 'L';
+            }
+            (LossyPauliWord::from(w.into_iter().collect::<String>()), c)
+        });
     LossyPauliSum::from_terms_with_policy(N, THRESHOLD, terms)
 }
 

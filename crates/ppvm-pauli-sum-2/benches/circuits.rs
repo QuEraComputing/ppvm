@@ -6,15 +6,20 @@
 //! | row                          | regime                                              | terms |
 //! |------------------------------|-----------------------------------------------------|------:|
 //! | `trotter/tfim`               | rotations, 32q periodic, truncate per layer         | 299k  |
-//! | `trotter/tfim_noisy`         | + depolarizing and amplitude damping per site       | 238k  |
 //! | `trotter/tfim_weight`        | `tfim` with `MaxPauliWeight(10)` on top             | 226k  |
 //! | `trotter/heisenberg`         | `rxx`/`ryy`/`rzz`, truncate after **every gate**    | 143k  |
 //! | `trotter/lossy`              | `LossyPauliSum`, loss per site, `MaxLossWeight(2)`  |  36k  |
 //! | `random-circuit/clifford_t`  | Clifford+T brickwork, **no truncation**: pure growth | 1.2M |
+//! | `trotter-noise/none`         | `tfim` at the noisy rows' threshold (1e-7): control  | 158k  |
+//! | `trotter-noise/depolarize`   | + depolarizing per site                             | 111k  |
+//! | `trotter-noise/damping`      | + amplitude damping per site                        | 368k  |
+//! | `trotter-noise/both`         | + both                                              | 238k  |
 //! | `trotter-scaling/{64..4096}` | `tfim` on every 4th word-storage tier               |  44k  |
+//! | `word-storage/{64..4096}`    | `tfim` on 64 qubits, only the word storage grows    |  44k  |
 //!
 //! In `trotter-scaling` the light cone never wraps, so the operator is the same
 //! at every width; only the word size and the gate count (×4 per step) change.
+//! `word-storage` holds the circuit fixed, isolating the word-size cost.
 //!
 //! Each iteration builds the observable, runs the circuit and one readout.
 //! Results are not checked here; correctness is the library tests' job.
@@ -60,19 +65,23 @@ fn trotterize<T: RotationOne<f64> + RotationTwo<f64>>(
     }
 }
 
-/// TFIM from `Z` on the centre site, on `A`-backed words; `⟨0…0|O|0…0⟩`.
+/// TFIM from `Z` on the centre site, on `A`-backed words, with depolarizing
+/// probability `p` and damping rate `gamma` per site (skipped when zero);
+/// `⟨0…0|O|0…0⟩`.
 fn tfim<A: PauliStorage, P: Policy<PauliWord<A>, f64>>(
     n: usize,
     layers: usize,
     policy: P,
-    noisy: bool,
+    (p, gamma): (f64, f64),
 ) -> Result {
     let mut sum = Sum::<HashMapStore<PauliWord<A>, f64>, P>::with_policy(n, policy);
     sum += (site_word(n, n / 2, 'Z').as_str(), 1.0);
     let noise = |s: &mut Sum<_, _>, q| {
-        if noisy {
-            s.depolarize1(q, 0.01);
-            s.amplitude_damping(q, 0.01);
+        if p > 0.0 {
+            s.depolarize1(q, p);
+        }
+        if gamma > 0.0 {
+            s.amplitude_damping(q, gamma);
         }
     };
     trotterize(&mut sum, n, layers, noise, Sum::truncate);
@@ -143,30 +152,46 @@ fn slow_group<'a>(c: &'a mut Criterion, name: &str) -> BenchmarkGroup<'a, WallTi
 }
 
 fn bench_circuits(c: &mut Criterion) {
+    const CLEAN: (f64, f64) = (0.0, 0.0);
     let t = threshold;
     let weight = CombinedPolicy(t(1e-8), MaxPauliWeight(10));
     let mut g = slow_group(c, "trotter");
-    bench(&mut g, "tfim", || tfim::<u64, _>(32, 16, t(1e-8), false));
-    bench(&mut g, "tfim_noisy", || {
-        tfim::<u64, _>(32, 16, t(1e-7), true)
-    });
+    bench(&mut g, "tfim", || tfim::<u64, _>(32, 16, t(1e-8), CLEAN));
     bench(&mut g, "tfim_weight", || {
-        tfim::<u64, _>(32, 16, weight, false)
+        tfim::<u64, _>(32, 16, weight, CLEAN)
     });
     bench(&mut g, "heisenberg", heisenberg);
     bench(&mut g, "lossy", lossy);
+    g.finish();
+
+    let mut g = slow_group(c, "trotter-noise");
+    for (id, noise) in [
+        ("none", CLEAN),
+        ("depolarize", (0.01, 0.0)),
+        ("damping", (0.0, 0.01)),
+        ("both", (0.01, 0.01)),
+    ] {
+        bench(&mut g, id, || tfim::<u64, _>(32, 16, t(1e-7), noise));
+    }
     g.finish();
 
     let mut g = slow_group(c, "random-circuit");
     bench(&mut g, "clifford_t", clifford_t);
     g.finish();
 
-    let mut g = slow_group(c, "trotter-scaling");
     let s = t(1e-8);
-    bench(&mut g, "64", || tfim::<u64, _>(64, 12, s, false));
-    bench(&mut g, "256", || tfim::<[u64; 4], _>(256, 12, s, false));
-    bench(&mut g, "1024", || tfim::<[u64; 16], _>(1024, 12, s, false));
-    bench(&mut g, "4096", || tfim::<[u64; 64], _>(4096, 12, s, false));
+    let mut g = slow_group(c, "trotter-scaling");
+    bench(&mut g, "64", || tfim::<u64, _>(64, 12, s, CLEAN));
+    bench(&mut g, "256", || tfim::<[u64; 4], _>(256, 12, s, CLEAN));
+    bench(&mut g, "1024", || tfim::<[u64; 16], _>(1024, 12, s, CLEAN));
+    bench(&mut g, "4096", || tfim::<[u64; 64], _>(4096, 12, s, CLEAN));
+    g.finish();
+
+    let mut g = slow_group(c, "word-storage");
+    bench(&mut g, "64", || tfim::<u64, _>(64, 12, s, CLEAN));
+    bench(&mut g, "256", || tfim::<[u64; 4], _>(64, 12, s, CLEAN));
+    bench(&mut g, "1024", || tfim::<[u64; 16], _>(64, 12, s, CLEAN));
+    bench(&mut g, "4096", || tfim::<[u64; 64], _>(64, 12, s, CLEAN));
     g.finish();
 }
 

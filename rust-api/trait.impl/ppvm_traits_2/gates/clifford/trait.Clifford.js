@@ -1,9 +1,9 @@
 (function() {
-    const implementors = Object.fromEntries([["ppvm_traits_2",[]]]);
+    const implementors = Object.fromEntries([["ppvm_pauli_sum_2",[["impl&lt;S, P&gt; <a class=\"trait\" href=\"ppvm_traits_2/gates/clifford/trait.Clifford.html\" title=\"trait ppvm_traits_2::gates::clifford::Clifford\">Clifford</a> for <a class=\"struct\" href=\"ppvm_pauli_sum_2/struct.Sum.html\" title=\"struct ppvm_pauli_sum_2::Sum\">Sum</a>&lt;S, P&gt;<div class=\"where\">where\n    S: <a class=\"trait\" href=\"ppvm_pauli_sum_2/trait.RekeyBijective.html\" title=\"trait ppvm_pauli_sum_2::RekeyBijective\">RekeyBijective</a> + <a class=\"trait\" href=\"ppvm_pauli_sum_2/trait.SignFlipByKey.html\" title=\"trait ppvm_pauli_sum_2::SignFlipByKey\">SignFlipByKey</a>,\n    S::<a class=\"associatedtype\" href=\"ppvm_traits_2/containers/graded/trait.Support.html#associatedtype.Key\" title=\"type ppvm_traits_2::containers::graded::Support::Key\">Key</a>: <a class=\"trait\" href=\"ppvm_traits_2/word/trait.PauliBits.html\" title=\"trait ppvm_traits_2::word::PauliBits\">PauliBits</a> + <a class=\"trait\" href=\"ppvm_traits_2/loss/trait.LossInfo.html\" title=\"trait ppvm_traits_2::loss::LossInfo\">LossInfo</a>,\n    <a class=\"struct\" href=\"ppvm_phased_pauli_word_2/data/struct.Phased.html\" title=\"struct ppvm_phased_pauli_word_2::data::Phased\">Phased</a>&lt;S::<a class=\"associatedtype\" href=\"ppvm_traits_2/containers/graded/trait.Support.html#associatedtype.Key\" title=\"type ppvm_traits_2::containers::graded::Support::Key\">Key</a>&gt;: <a class=\"trait\" href=\"ppvm_traits_2/gates/clifford/trait.Clifford.html\" title=\"trait ppvm_traits_2::gates::clifford::Clifford\">Clifford</a>,</div>",0]]],["ppvm_traits_2",[]]]);
     if (window.register_implementors) {
         window.register_implementors(implementors);
     } else {
         window.pending_implementors = implementors;
     }
 })()
-//{"start":59,"fragment_lengths":[20]}
+//{"start":59,"fragment_lengths":[1567,21]}

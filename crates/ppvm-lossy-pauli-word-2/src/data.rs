@@ -315,6 +315,11 @@ impl<A: PauliStorage, H> From<String> for LossyPauliWord<A, H> {
 /// Bit writes and toggles skip lost sites without changing their loss state.
 impl<A: PauliStorage, H> PauliBits for LossyPauliWord<A, H> {
     #[inline]
+    fn has_x(&self) -> bool {
+        self.xbits.data != A::ZERO
+    }
+
+    #[inline]
     fn x_bit(&self, i: usize) -> bool {
         self.check_qubit(i);
         self.xbits[i]

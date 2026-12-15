@@ -3,7 +3,8 @@
 
 use ppvm_traits_2::{PauliBits, loss::LossInfo};
 
-use super::data::{Decorated, PauliPattern, SiteSet};
+use super::data::{Decorated, PauliPattern};
+use crate::SiteSet;
 
 impl PauliPattern {
     /// Build a pattern with `prefix` at absolute sites and a repeating tail.
@@ -26,10 +27,10 @@ impl PauliPattern {
 
     /// The zero-state contraction pattern, `Z?*`.
     pub fn zero_state() -> Self {
-        Self::repeated(SiteSet::Z.union(SiteSet::I))
+        Self::repeated(SiteSet::I | SiteSet::Z)
     }
 
-    /// Whether `word` is accepted, using the original greedy matcher.
+    /// Whether `word` is accepted. Stars match greedily without backtracking.
     pub fn matches<W: PauliBits + LossInfo>(&self, word: &W) -> bool {
         matches_decorations(self.decorations(), word)
     }
@@ -69,7 +70,7 @@ where
         }
         *position += 1;
     }
-    if *position >= word.n_sites() || !accepts_at(pattern, word, *position) {
+    if *position >= word.n_sites() || !pattern.accepts_word(word, *position) {
         return false;
     }
     *position += 1;
@@ -84,7 +85,7 @@ where
         *position = word.n_sites();
         return true;
     }
-    while *position < word.n_sites() && accepts_at(pattern, word, *position) {
+    while *position < word.n_sites() && pattern.accepts_word(word, *position) {
         *position += 1;
     }
     true
@@ -100,7 +101,7 @@ where
     else {
         return false;
     };
-    if pattern != SiteSet::ANY && !(*position..end).all(|site| accepts_at(pattern, word, site)) {
+    if pattern != SiteSet::ANY && !(*position..end).all(|site| pattern.accepts_word(word, site)) {
         return false;
     }
     *position = end;
@@ -110,11 +111,6 @@ where
 #[inline(always)]
 fn is_identity<W: PauliBits + LossInfo>(word: &W, position: usize) -> bool {
     !word.is_lost(position) && word.pauli_code(position) == 0
-}
-
-#[inline(always)]
-fn accepts_at<W: PauliBits + LossInfo>(pattern: SiteSet, word: &W, position: usize) -> bool {
-    pattern.accepts_word(word, position)
 }
 
 /// Constructor sets must be non-empty.

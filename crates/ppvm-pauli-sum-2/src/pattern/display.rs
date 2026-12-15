@@ -5,7 +5,8 @@ use std::fmt;
 
 use ppvm_traits_2::Pauli;
 
-use super::data::{Decorated, PauliPattern, SiteSet};
+use super::data::{Decorated, PauliPattern};
+use crate::SiteSet;
 
 /// One atom, spelled canonically. Letters print in packed-code order (X, Z, Y)
 /// then `L`, except `[XYZ]`; identity prints as a `?` suffix.
@@ -54,12 +55,6 @@ impl fmt::Display for PauliPattern {
             write!(f, "{decorated}")?;
         }
         Ok(())
-    }
-}
-
-impl<S: AsRef<str>> From<S> for PauliPattern {
-    fn from(value: S) -> Self {
-        Self::parse(value).expect("Failed to parse Pauli pattern")
     }
 }
 

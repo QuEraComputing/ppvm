@@ -1,13 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
-pub use crate::readout::SiteSet;
-
-impl SiteSet {
-    pub(crate) const fn accepts_lost(self) -> bool {
-        self.0 & Self::L.0 != 0
-    }
-}
+use crate::SiteSet;
 
 /// One atom of a parsed pattern: the [`SiteSet`] it accepts at a site, plus
 /// how many sites it covers.
@@ -18,7 +12,7 @@ pub(crate) enum Decorated {
     Repeat(SiteSet, usize),
 }
 
-/// A stateful Pauli-word pattern compatible with the original grammar.
+/// A Pauli-word pattern. See [`PauliPattern::parse`] for the grammar.
 /// Dereferences to [`crate::Pattern`] for use with [`crate::Sum::trace`].
 /// Lost sites match only atoms containing `L` (including `_`).
 #[derive(Debug, Clone, PartialEq, Eq)]

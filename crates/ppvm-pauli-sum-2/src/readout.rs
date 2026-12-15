@@ -12,6 +12,7 @@ use num::Zero;
 
 use crate::{Sum, pattern::Decorated};
 use ppvm_traits_2::{PauliBits, Support, loss::LossInfo};
+
 /// Accepted values for one site, from `I`, `X`, `Y`, `Z`, and lost (`L`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SiteSet(pub(crate) u8);
@@ -25,15 +26,15 @@ impl SiteSet {
     pub const L: Self = Self(1 << 4);
     pub const NON_IDENTITY: Self = Self(0b1110);
     /// Every live Pauli, `[IXYZ]`; unlike [`SiteSet::ANY`] it rejects loss.
-    pub(crate) const LIVE: Self = Self(0b1111);
+    pub const LIVE: Self = Self(0b1111);
     pub const ANY: Self = Self(0b1_1111);
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 
     pub const fn accepts(self, pauli: ppvm_traits_2::Pauli) -> bool {
         self.0 & Self::from_pauli(pauli).0 != 0
+    }
+
+    pub(crate) const fn accepts_lost(self) -> bool {
+        self.0 & Self::L.0 != 0
     }
 
     pub(crate) const fn from_pauli(pauli: ppvm_traits_2::Pauli) -> Self {
@@ -44,14 +45,6 @@ impl SiteSet {
             Pauli::Z => 4,
             Pauli::Y => 8,
         })
-    }
-
-    /// Accepted live Paulis in I, X, Y, Z order; loss is not a Pauli.
-    pub fn iter(self) -> impl Iterator<Item = ppvm_traits_2::Pauli> {
-        use ppvm_traits_2::Pauli;
-        [Pauli::I, Pauli::X, Pauli::Y, Pauli::Z]
-            .into_iter()
-            .filter(move |&p| self.accepts(p))
     }
 
     /// Whether the site's packed code (or loss) is in this set; no `Pauli` round-trip.

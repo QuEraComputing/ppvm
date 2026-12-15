@@ -9,6 +9,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+# Criterion flags (`--save-baseline`, …) would reach the libtest harness otherwise.
+[lib]
+bench = false
+
 [dependencies]
 hashbrown = { version = "0.17.1", default-features = false, features = ["inline-more"] }
 ppvm-traits-2 = { path = "../ppvm-traits-2" }
@@ -23,5 +27,9 @@ criterion = "0.7.0"
 ppvm-tableau-2 = { path = "../ppvm-tableau-2" }
 
 [[bench]]
-name = "tfim"
+name = "micro"
+harness = false
+
+[[bench]]
+name = "circuits"
 harness = false

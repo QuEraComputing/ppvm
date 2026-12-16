@@ -17,10 +17,12 @@ use crate::Bits;
 const SHORT_ROW: usize = 8;
 
 /// The `(sign, imag)` masks for `p = (a, b)`, `q = (c, d)`.
+/// `imag` is the symplectic form (`p` and `q` anticommute);
+/// `sign` keeps whose product is `-i` (X·Z, Z·Y, Y·X).
 #[inline(always)]
 fn masks<W: Bits>(a: W, b: W, c: W, d: W) -> (W, W) {
-    let sign = (a & b & c & !d) | (a & !b & !c & d) | (!a & b & c & d);
-    let imag = (a & !b & d) | (a & !c & d) | (!a & b & c) | (b & c & !d);
+    let imag = (a & d) ^ (b & c);
+    let sign = imag & (a | d) & !(b ^ c);
     (sign, imag)
 }
 

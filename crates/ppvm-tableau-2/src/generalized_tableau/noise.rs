@@ -86,18 +86,6 @@ impl<V: VirtualState> PauliError<f64> for GeneralizedTableau<V> {
             i = self.next_error(i + 1, total);
         }
     }
-
-    fn x_error_many(&mut self, targets: &[usize], p: f64) {
-        self.pauli_error_many(targets, [p, 0.0, 0.0]);
-    }
-
-    fn y_error_many(&mut self, targets: &[usize], p: f64) {
-        self.pauli_error_many(targets, [0.0, p, 0.0]);
-    }
-
-    fn z_error_many(&mut self, targets: &[usize], p: f64) {
-        self.pauli_error_many(targets, [0.0, 0.0, p]);
-    }
 }
 
 /// `p[k]` is the probability of `P_a ⊗ P_b` with `4a + b = k + 1`, in the

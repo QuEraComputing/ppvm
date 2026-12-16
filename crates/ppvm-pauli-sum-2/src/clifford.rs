@@ -123,8 +123,13 @@ impl<S: SignFlipByKey, P> Sum<S, P> {
         for &qubit in indices {
             self.check_qubit(qubit);
         }
-        self.storage
-            .flip_sign_by_key(|key| indices.iter().fold(false, |flip, &q| flip ^ negate(key, q)));
+        if let &[q] = indices {
+            self.storage.flip_sign_by_key(|key| negate(key, q));
+        } else {
+            self.storage.flip_sign_by_key(|key| {
+                indices.iter().fold(false, |flip, &q| flip ^ negate(key, q))
+            });
+        }
     }
 }
 
@@ -137,21 +142,15 @@ where
     Phased<S::Key>: Clifford,
 {
     fn x(&mut self, qubit: usize) {
-        self.check_qubit(qubit);
-        self.storage
-            .flip_sign_by_key(|key| !key.is_lost(qubit) && key.z_bit(qubit));
+        self.x_many(&[qubit]);
     }
 
     fn y(&mut self, qubit: usize) {
-        self.check_qubit(qubit);
-        self.storage
-            .flip_sign_by_key(|key| !key.is_lost(qubit) && (key.x_bit(qubit) ^ key.z_bit(qubit)));
+        self.y_many(&[qubit]);
     }
 
     fn z(&mut self, qubit: usize) {
-        self.check_qubit(qubit);
-        self.storage
-            .flip_sign_by_key(|key| !key.is_lost(qubit) && key.x_bit(qubit));
+        self.z_many(&[qubit]);
     }
 
     #[inline(always)]
@@ -228,28 +227,16 @@ where
     Phased<S::Key>: Clifford,
 {
     fn x_many(&mut self, indices: &[usize]) {
-        if let &[qubit] = indices {
-            self.x(qubit);
-            return;
-        }
         self.flip_signs_many(indices, |key, q| !key.is_lost(q) && key.z_bit(q));
     }
 
     fn y_many(&mut self, indices: &[usize]) {
-        if let &[qubit] = indices {
-            self.y(qubit);
-            return;
-        }
         self.flip_signs_many(indices, |key, q| {
             !key.is_lost(q) && (key.x_bit(q) ^ key.z_bit(q))
         });
     }
 
     fn z_many(&mut self, indices: &[usize]) {
-        if let &[qubit] = indices {
-            self.z(qubit);
-            return;
-        }
         self.flip_signs_many(indices, |key, q| !key.is_lost(q) && key.x_bit(q));
     }
 

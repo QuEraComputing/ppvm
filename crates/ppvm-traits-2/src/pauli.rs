@@ -21,7 +21,7 @@ impl Pauli {
     /// `Y = [1, 1]`. Up to phase, multiplying by this Pauli XORs them into a site.
     #[inline]
     pub const fn xz_bits(self) -> [bool; 2] {
-        let code = self.packed_code();
+        let code = self as u8;
         [code & 1 != 0, code & 2 != 0]
     }
 
@@ -31,19 +31,9 @@ impl Pauli {
         BY_CODE[x as usize | ((z as usize) << 1)]
     }
 
-    /// Packed code used by [`crate::PauliBits::pauli_code`].
-    pub const fn packed_code(self) -> u8 {
-        self as u8
-    }
-
     /// Uppercase letter used in Pauli words.
     pub const fn as_char(self) -> char {
-        match self {
-            Self::I => 'I',
-            Self::X => 'X',
-            Self::Y => 'Y',
-            Self::Z => 'Z',
-        }
+        b"IXZY"[self as usize] as char
     }
 }
 
@@ -78,7 +68,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            assert_eq!(pauli.packed_code(), code as u8);
+            assert_eq!(pauli as u8, code as u8);
             assert_eq!(pauli.xz_bits(), [code & 1 != 0, code & 2 != 0]);
         }
     }

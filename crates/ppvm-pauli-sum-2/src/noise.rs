@@ -64,7 +64,7 @@ where
         let factors: [S::Coeff; 16] = std::array::from_fn(|pair| {
             let mut factor = S::Coeff::one();
             for (i, probability) in p.iter().enumerate() {
-                let [ea, eb] = two_qubit_pauli_error_at(i).map(|p| p.packed_code() as usize);
+                let [ea, eb] = two_qubit_pauli_error_at(i).map(|p| p as usize);
                 if anti(pair / 4, ea) != anti(pair % 4, eb) {
                     factor = factor - (probability.clone() + probability.clone());
                 }

@@ -25,10 +25,10 @@ pub struct LossyPauliKeyColumn<A: PauliStorage, H = fxhash::FxBuildHasher> {
 
 impl<A: PauliStorage, H> LossyPauliKeyColumn<A, H> {
     #[inline]
-    fn reconstruct(&self, i: usize) -> LossyPauliWord<A, H> {
+    fn reconstruct(&self, i: usize, x: A, z: A) -> LossyPauliWord<A, H> {
         LossyPauliWord::from_planes(
-            BitArray::new(self.xplanes[i]),
-            BitArray::new(self.zplanes[i]),
+            BitArray::new(x),
+            BitArray::new(z),
             BitArray::new(self.lplanes[i]),
             self.nqubits,
         )
@@ -119,7 +119,7 @@ where
 
     #[inline]
     fn get(&self, i: usize) -> Self::Key {
-        self.reconstruct(i)
+        self.reconstruct(i, self.xplanes[i], self.zplanes[i])
     }
 }
 
@@ -217,20 +217,13 @@ where
             panic!("qubit {qubit} out of bounds");
         }
         let lost = plane_bit(&self.lplanes[row], qubit);
-        let toggle_x = toggle_x && !lost;
-        let toggle_z = toggle_z && !lost;
         let mut x = self.xplanes[row];
         let mut z = self.zplanes[row];
 
-        toggle_plane(&mut x, qubit, toggle_x);
-        toggle_plane(&mut z, qubit, toggle_z);
+        toggle_plane(&mut x, qubit, toggle_x && !lost);
+        toggle_plane(&mut z, qubit, toggle_z && !lost);
 
-        LossyPauliWord::from_planes(
-            BitArray::new(x),
-            BitArray::new(z),
-            BitArray::new(self.lplanes[row]),
-            self.nqubits,
-        )
+        self.reconstruct(row, x, z)
     }
 
     #[inline]
@@ -249,22 +242,13 @@ where
         let lost_j = plane_bit(&self.lplanes[row], j);
         let mut x = self.xplanes[row];
         let mut z = self.zplanes[row];
-        let toggle_x_i = toggle_i[0] && !lost_i;
-        let toggle_z_i = toggle_i[1] && !lost_i;
-        let toggle_x_j = toggle_j[0] && !lost_j;
-        let toggle_z_j = toggle_j[1] && !lost_j;
 
-        toggle_plane(&mut x, i, toggle_x_i);
-        toggle_plane(&mut z, i, toggle_z_i);
-        toggle_plane(&mut x, j, toggle_x_j);
-        toggle_plane(&mut z, j, toggle_z_j);
+        toggle_plane(&mut x, i, toggle_i[0] && !lost_i);
+        toggle_plane(&mut z, i, toggle_i[1] && !lost_i);
+        toggle_plane(&mut x, j, toggle_j[0] && !lost_j);
+        toggle_plane(&mut z, j, toggle_j[1] && !lost_j);
 
-        LossyPauliWord::from_planes(
-            BitArray::new(x),
-            BitArray::new(z),
-            BitArray::new(self.lplanes[row]),
-            self.nqubits,
-        )
+        self.reconstruct(row, x, z)
     }
 }
 

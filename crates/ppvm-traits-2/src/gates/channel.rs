@@ -43,7 +43,7 @@ pub trait PauliError<C: Coefficient> {
         self.pauli_error(qubit, [C::zero(), C::zero(), p])
     }
 
-    /// Explicit batched Pauli-error channel.
+    /// Batched Pauli-error channel. The X, Y, and Z batch defaults delegate here.
     fn pauli_error_many(&mut self, targets: &[usize], p: [C; 3]) {
         for &q in targets {
             self.pauli_error(q, p.clone());
@@ -52,23 +52,17 @@ pub trait PauliError<C: Coefficient> {
 
     /// Explicit batched `X_ERROR(p)`.
     fn x_error_many(&mut self, targets: &[usize], p: C) {
-        for &q in targets {
-            self.x_error(q, p.clone());
-        }
+        self.pauli_error_many(targets, [p, C::zero(), C::zero()]);
     }
 
     /// Explicit batched `Y_ERROR(p)`.
     fn y_error_many(&mut self, targets: &[usize], p: C) {
-        for &q in targets {
-            self.y_error(q, p.clone());
-        }
+        self.pauli_error_many(targets, [C::zero(), p, C::zero()]);
     }
 
     /// Explicit batched `Z_ERROR(p)`.
     fn z_error_many(&mut self, targets: &[usize], p: C) {
-        for &q in targets {
-            self.z_error(q, p.clone());
-        }
+        self.pauli_error_many(targets, [C::zero(), C::zero(), p]);
     }
 }
 

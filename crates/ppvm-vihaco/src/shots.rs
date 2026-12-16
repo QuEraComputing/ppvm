@@ -150,41 +150,19 @@ mod tests {
 
     /// Wrap `main`'s instructions in a 1-qubit SST program with its metadata.
     fn module(main: &[&str]) -> PPVMModule {
-        let body = main.join("\n            ");
+        let body = main.join("\n    ");
         let src = format!(
-            r#"sst v1
-.section(root):
-    .section(ppvm):
-    .header(ppvm):
-        circuit.n_qubits 1;
-        metadata {{
-            strings: ["main", "shots.sst"],
-            functions: [
-                {{
-                    name: 0,
-                    signature: {{ params: [], ret: [] }},
-                    local_count: 0,
-                    start_address: 0,
-                    end_address: {len},
-                    file: 1,
-                }},
-            ],
-            labels: [],
-            constants: [],
-            main_function: 0,
-            source_symbols: [],
-            extra: {{}},
-        }};
-    .header(ppvm).
-    .text(ppvm):
-        fn @main() {{
-            {body}
-        }}
-    .text(ppvm).
-    .section(ppvm).
-.section(root).
+            r#"sst v2
+.section ppvm
+.header
+    circuit.n_qubits 1
+    .file "shots.sst"
+    .func @main(), locals 0
+    .entry @main
+.text
+@main:
+    {body}
 "#,
-            len = main.len(),
         );
         compile_program(&src).unwrap()
     }

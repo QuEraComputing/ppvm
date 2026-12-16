@@ -21,10 +21,10 @@ num = "0.4.3"
 rayon = { version = "1.10", optional = true }
 ppvm-tableau = { version = "0.5.0", path = "../ppvm-tableau" }
 smallvec = "1.15.1"
-vihaco = { version = "0.8.0", features = ["program-image-execution"] }
-vihaco-stdlib = { version = "0.8.0", features = ["program-image-execution"] }
-vihaco-parser = "0.8.0"
+vihaco = "0.9.0"
+vihaco-stdlib = "0.9.0"
+vihaco-parser = "0.9.0"
 vihaco-circuit-isa = { version = "0.5.0", path = "../vihaco-circuit-isa" }
 ppvm-pauli-sum = { version = "0.5.0", path = "../ppvm-pauli-sum" }
 rand = "0.10.3"
-vihaco-cpu = { version = "0.8.0", features = ["program-image-execution"] }
+vihaco-cpu = "0.9.0"

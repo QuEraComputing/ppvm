@@ -64,7 +64,7 @@ impl Step<field!(PPVM::debugger), debug::Breakpoint, Program> for PPVM {
             self, instruction, module,
         )?;
         let effect = self.debugger.execute(instruction, message)?;
-        self.execution.apply(effect);
+        self.execution.apply(effect)?;
         Ok(())
     }
 }
@@ -157,7 +157,8 @@ impl<I> Step<field!(PPVM::cpu), I, Program> for PPVM
 where
     Self: BuildMessage<field!(PPVM::cpu), I, Program>,
     vihaco_cpu::CPU: Execute<I, Error = eyre::Report>,
-    Execution: vihaco::Apply<<vihaco_cpu::CPU as Execute<I>>::Effect>,
+    Execution:
+        Apply<<vihaco_cpu::CPU as Execute<I>>::Effect, Effect = (), Error: Into<eyre::Report>>,
 {
     fn step(&mut self, instruction: &I, module: &Program) -> eyre::Result<()> {
         let message = <Self as BuildMessage<field!(PPVM::cpu), I, Program>>::build_message(
@@ -166,29 +167,32 @@ where
             module,
         )?;
         let effect = self.cpu.execute(instruction, message)?;
-        vihaco::Apply::apply(&mut self.execution, effect);
-        Ok(())
+        self.execution.apply(effect).map_err(Into::into)
     }
 }
 
 // handling circuit effects
 impl vihaco::Apply<Effects<CircuitOutcomeEffect>> for PPVM {
-    fn apply(&mut self, effects: Effects<CircuitOutcomeEffect>) {
+    type Effect = ();
+    type Error = std::convert::Infallible;
+
+    fn apply(&mut self, effects: Effects<CircuitOutcomeEffect>) -> Result<(), Self::Error> {
         for effect in effects {
             // Programs branch on outcomes: push each as u32 (0/1/2, 2 = Lost),
             // and can consume trace values the same way.
             match &effect {
                 CircuitOutcomeEffect::Measurement(m) => {
                     for &outcome in &m.measurement_results {
-                        self.execution.apply(PushToStack((outcome as u32,)));
+                        self.execution.apply(PushToStack((outcome as u32,)))?;
                     }
                 }
                 CircuitOutcomeEffect::Trace(t) => {
-                    self.execution.apply(PushToStack((t.value,)));
+                    self.execution.apply(PushToStack((t.value,)))?;
                 }
             }
             self.record_outcome(effect);
         }
+        Ok(())
     }
 }
 
@@ -307,7 +311,12 @@ impl PPVM {
 }
 
 impl vihaco::Apply<()> for PPVM {
-    fn apply(&mut self, _effect: ()) {}
+    type Effect = ();
+    type Error = std::convert::Infallible;
+
+    fn apply(&mut self, _effect: ()) -> Result<(), Self::Error> {
+        Ok(())
+    }
 }
 
 // Circuit stepping
@@ -315,7 +324,7 @@ impl<I> Step<field!(PPVM::circuit), I, Program> for PPVM
 where
     Self: BuildMessage<field!(PPVM::circuit), I, Program>,
     Circuit: Execute<I, Error = eyre::Report>,
-    Self: vihaco::Apply<<Circuit as Execute<I>>::Effect>,
+    Self: Apply<<Circuit as Execute<I>>::Effect, Effect = (), Error: Into<eyre::Report>>,
 {
     fn step(&mut self, instruction: &I, module: &Program) -> eyre::Result<()> {
         let message = <Self as BuildMessage<field!(PPVM::circuit), I, Program>>::build_message(
@@ -325,8 +334,7 @@ where
         )?;
         let effect = <Self as vihaco::Field<field!(PPVM::circuit)>>::get_mut(self)
             .execute(instruction, message)?;
-        vihaco::Apply::apply(self, effect);
-        Ok(())
+        self.apply(effect).map_err(Into::into)
     }
 }
 
@@ -361,50 +369,21 @@ mod tests {
     use vihaco_circuit_isa::circuit;
     use vihaco_circuit_isa::messages::TraceMessage;
 
-    /// Wrap header declarations and a straight-line `main` into SST v1 source.
-    /// `strings` are appended to the string table after `main` and the file name.
-    fn program(header: &str, strings: &[&str], body: &[&str]) -> String {
-        let strings: Vec<String> = ["main", "test.sst"]
-            .iter()
-            .chain(strings)
-            .map(|s| format!("{s:?}"))
-            .collect();
+    /// Wrap custom header directives and straight-line instructions in SST v2.
+    fn program(header: &str, body: &[&str]) -> String {
+        let body = body.join("\n    ");
         format!(
-            "sst v1
-.section(root):
-    .section(ppvm):
-    .header(ppvm):
-        {header}
-        metadata {{
-            strings: [{strings}],
-            functions: [
-                {{
-                    name: 0,
-                    signature: {{ params: [], ret: [] }},
-                    local_count: 0,
-                    start_address: 0,
-                    end_address: {end},
-                    file: 1,
-                }},
-            ],
-            labels: [],
-            constants: [],
-            main_function: 0,
-            source_symbols: [],
-            extra: {{}},
-        }};
-    .header(ppvm).
-    .text(ppvm):
-        fn @main() {{
-            {body}
-        }}
-    .text(ppvm).
-    .section(ppvm).
-.section(root).
-",
-            strings = strings.join(", "),
-            end = body.len(),
-            body = body.join("\n            "),
+            r#"sst v2
+.section ppvm
+.header
+    {header}
+    .file "test.sst"
+    .func @main(), locals 0
+    .entry @main
+.text
+@main:
+    {body}
+"#,
         )
     }
 
@@ -486,7 +465,7 @@ mod tests {
 
     #[test]
     fn new_fails_when_n_qubits_undeclared() -> eyre::Result<()> {
-        let module = compile_program(&program("", &[], &["execution::program::ret 0"]))?;
+        let module = compile_program(&program("", &["execution::program::ret 0"]))?;
         let err = PPVM::new(&module.extra, None)
             .err()
             .expect("construction should fail");
@@ -528,8 +507,7 @@ mod tests {
     #[test]
     fn compile_program_reads_device_info_and_code() -> eyre::Result<()> {
         let source = program(
-            "circuit.n_qubits 2;\n        circuit.coefficient_threshold 1e-8;",
-            &[],
+            "circuit.n_qubits 2\n    circuit.coefficient_threshold 1e-8",
             &[
                 "execution::program::const_u64 0",
                 "circuit::circuit::h",
@@ -546,8 +524,7 @@ mod tests {
     #[test]
     fn compile_program_reports_parse_errors() {
         let source = program(
-            "circuit.n_qubits 2;",
-            &[],
+            "circuit.n_qubits 2",
             &[
                 "circuit::circuit::not_a_real_gate",
                 "execution::program::ret 0",
@@ -560,8 +537,7 @@ mod tests {
     fn missing_operand_is_an_error() {
         // `h` with an empty stack has no qubit to pop; this must surface as `Err`.
         let source = program(
-            "circuit.n_qubits 1;",
-            &[],
+            "circuit.n_qubits 1",
             &["circuit::circuit::h", "execution::program::ret 0"],
         );
         assert!(run_source(&source).is_err());
@@ -571,8 +547,7 @@ mod tests {
     fn out_of_range_qubit_is_an_error() {
         // q5 does not exist on a 1-qubit device; the run must fail, not panic.
         let source = program(
-            "circuit.n_qubits 1;",
-            &[],
+            "circuit.n_qubits 1",
             &[
                 "execution::program::const_u64 5",
                 "circuit::circuit::measure",
@@ -585,7 +560,7 @@ mod tests {
 
     #[test]
     fn bell_outcomes_agree() -> eyre::Result<()> {
-        let machine = run_source(&program("circuit.n_qubits 2;", &[], BELL))?;
+        let machine = run_source(&program("circuit.n_qubits 2", BELL))?;
         let outcomes = outcomes(&machine);
         assert_eq!(outcomes.len(), 2);
         assert_eq!(outcomes[0], outcomes[1], "Bell outcomes are correlated");
@@ -611,8 +586,8 @@ mod tests {
         body.push("execution::program::ret 0".to_owned());
         let body: Vec<&str> = body.iter().map(String::as_str).collect();
 
-        let header = "circuit.n_qubits 5;\n        circuit.coefficient_threshold 1e-10;";
-        let machine = run_source(&program(header, &[], &body))?;
+        let header = "circuit.n_qubits 5\n    circuit.coefficient_threshold 1e-10";
+        let machine = run_source(&program(header, &body))?;
         let outcomes = outcomes(&machine);
         assert_eq!(outcomes.len(), 5);
         assert!(
@@ -624,7 +599,7 @@ mod tests {
 
     #[test]
     fn reset_clears_the_records() -> eyre::Result<()> {
-        let mut machine = run_source(&program("circuit.n_qubits 2;", &[], BELL))?;
+        let mut machine = run_source(&program("circuit.n_qubits 2", BELL))?;
         assert_eq!(machine.measurement_record().len(), 2);
         machine.reset();
         assert!(machine.measurement_record().is_empty());
@@ -634,7 +609,7 @@ mod tests {
 
     #[test]
     fn reset_while_paused_returns_to_a_fresh_machine() -> eyre::Result<()> {
-        let source = program("circuit.n_qubits 1;", &[], BREAK_THEN_MEASURE);
+        let source = program("circuit.n_qubits 1", BREAK_THEN_MEASURE);
         let (mut m, module) = paused_at_breakpoint(&source)?;
         m.send(&circuit::X, PopFromStack((0,)))?;
 
@@ -654,8 +629,7 @@ mod tests {
         // Operands are pushed in argument order (q0, q1, then floats), so every
         // two-qubit gate reads q0 as the first value pushed.
         let module = compile_program(&program(
-            "circuit.n_qubits 8;",
-            &[],
+            "circuit.n_qubits 8",
             &["execution::program::ret 0"],
         ))?;
         let mut m = PPVM::new(&module.extra, None)?;
@@ -715,7 +689,7 @@ mod tests {
         // A breakpoint between the two Bell measurements must not cut the run short.
         let mut body = BELL.to_vec();
         body.insert(7, "debugger::debug::breakpoint");
-        let machine = run_source(&program("circuit.n_qubits 2;", &[], &body))?;
+        let machine = run_source(&program("circuit.n_qubits 2", &body))?;
         let outcomes = outcomes(&machine);
         assert_eq!(outcomes.len(), 2);
         assert_eq!(outcomes[0], outcomes[1]);
@@ -724,7 +698,7 @@ mod tests {
 
     #[test]
     fn single_step_advances_past_breakpoint() -> eyre::Result<()> {
-        let source = program("circuit.n_qubits 1;", &[], BREAK_THEN_MEASURE);
+        let source = program("circuit.n_qubits 1", BREAK_THEN_MEASURE);
         let (mut m, module) = paused_at_breakpoint(&source)?;
         let pc_at_break = m.pc();
         m.single_step(&module)?;
@@ -759,7 +733,7 @@ mod tests {
 
     #[test]
     fn send_at_breakpoint_preserves_position() -> eyre::Result<()> {
-        let source = program("circuit.n_qubits 1;", &[], BREAK_THEN_MEASURE);
+        let source = program("circuit.n_qubits 1", BREAK_THEN_MEASURE);
         let (mut m, module) = paused_at_breakpoint(&source)?;
         let pc = m.pc();
         let depth = m.execution.stack().len();
@@ -778,7 +752,7 @@ mod tests {
 
     #[test]
     fn failed_send_at_breakpoint_preserves_position() -> eyre::Result<()> {
-        let source = program("circuit.n_qubits 1;", &[], BREAK_THEN_MEASURE);
+        let source = program("circuit.n_qubits 1", BREAK_THEN_MEASURE);
         let (mut m, _) = paused_at_breakpoint(&source)?;
         let pc = m.pc();
         let depth = m.execution.stack().len();
@@ -798,8 +772,7 @@ mod tests {
     #[test]
     fn tableau_truncate_is_silent_no_op() -> eyre::Result<()> {
         let source = program(
-            "circuit.n_qubits 1;",
-            &[],
+            "circuit.n_qubits 1",
             &["circuit::circuit::truncate", "execution::program::ret 0"],
         );
         let machine = run_source(&source)?;
@@ -810,11 +783,9 @@ mod tests {
 
     #[test]
     fn paulisum_truncate_runs_without_error() -> eyre::Result<()> {
-        let header =
-            "circuit.n_qubits 1;\n        circuit.backend paulisum;\n        circuit.observable Z;";
+        let header = "circuit.n_qubits 1\n    circuit.backend paulisum\n    circuit.observable Z";
         let source = program(
             header,
-            &[],
             &["circuit::circuit::truncate", "execution::program::ret 0"],
         );
         run_source(&source)?;
@@ -826,7 +797,6 @@ mod tests {
         let push = format!("execution::program::const_string {pattern:?}");
         let source = program(
             header,
-            &[pattern],
             &[
                 &push,
                 "circuit::circuit::trace",
@@ -839,7 +809,7 @@ mod tests {
     #[test]
     fn tableau_trace_emits_expectation_on_zero_state() -> eyre::Result<()> {
         // <0|Z|0> = 1.
-        let traces = trace("circuit.n_qubits 1;", "Z0")?;
+        let traces = trace("circuit.n_qubits 1", "Z0")?;
         assert_eq!(traces.len(), 1);
         assert!((traces[0] - 1.0).abs() < 1e-12, "got {}", traces[0]);
         Ok(())
@@ -848,8 +818,7 @@ mod tests {
     #[test]
     fn paulisum_trace_populates_trace_record() -> eyre::Result<()> {
         // The seeded observable is Z; tracing Z0 picks up that one unit term.
-        let header =
-            "circuit.n_qubits 1;\n        circuit.backend paulisum;\n        circuit.observable Z;";
+        let header = "circuit.n_qubits 1\n    circuit.backend paulisum\n    circuit.observable Z";
         assert_eq!(trace(header, "Z0")?, [1.0]);
         Ok(())
     }
@@ -857,19 +826,17 @@ mod tests {
     #[test]
     fn paulisum_multi_term_observable_seeds_all_terms() -> eyre::Result<()> {
         // 1.0*ZZ + 0.5*XX: a pattern matching both words sums to 1.5.
-        let header = "circuit.n_qubits 2;\n        circuit.backend paulisum;\n        circuit.observable 1.0*ZZ+0.5*XX;";
+        let header = "circuit.n_qubits 2\n    circuit.backend paulisum\n    circuit.observable 1.0*ZZ+0.5*XX";
         assert_eq!(trace(header, "[XZ]0[XZ]1")?, [1.5]);
         Ok(())
     }
 
     /// H(0) changes the propagated observable; reset must restore the seeded one.
     fn assert_reset_restores_seeded_observable(backend: &str) -> eyre::Result<()> {
-        let header = format!(
-            "circuit.n_qubits 1;\n        circuit.backend {backend};\n        circuit.observable Z;"
-        );
+        let header =
+            format!("circuit.n_qubits 1\n    circuit.backend {backend}\n    circuit.observable Z");
         let source = program(
             &header,
-            &[],
             &[
                 "execution::program::const_u64 0",
                 "circuit::circuit::h",

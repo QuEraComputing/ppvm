@@ -1,0 +1,28 @@
+sst v2
+
+.section ppvm
+.header
+    circuit.n_qubits 2
+    .file "typed_heap.sst"
+    .struct @Gate(target: u64)
+    .func @gate() -> struct 0, locals 0
+    .func @main(), locals 0
+    .entry @main
+.text
+@main:
+    ; @gate is function 0, but its address follows the main program.
+    execution::program::call 0, @gate
+    cpu::cpu::array_new struct @Gate, 1
+    execution::program::const_u64 0
+    cpu::cpu::array_get struct @Gate
+    cpu::cpu::get_field @Gate.target
+    circuit::circuit::x
+    execution::program::const_fn_ref @gate
+    execution::program::call_indirect
+    cpu::cpu::get_field @Gate.target
+    circuit::circuit::measure
+    execution::program::ret 0
+@gate:
+    execution::program::const_u64 1
+    cpu::cpu::struct_new @Gate
+    execution::program::ret 1

@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Declarations in a PPVM program's `.header(...)` section, collected into the
+//! Declarations in a PPVM program's `.header` block, collected into the
 //! program metadata and a [`PPVMDeviceInfo`].
 
 use crate::device_info::{BackendKind, PPVMDeviceInfo};
-use vihaco::module::ProgramMetadata;
+use vihaco::module::{ProgramDirective, ProgramHeader, ProgramMetadata, StandardDirective};
 use vihaco::{Parse, Type, Value};
 use vihaco_parser::Ident;
 
-pub type Metadata = ProgramMetadata<Value, Type>;
+/// Standard program tables and the device settings collected from SST.
+pub type Metadata = ProgramMetadata<Value, Type, PPVMDeviceInfo>;
 
 #[derive(Debug, Clone, PartialEq, Parse)]
 #[syntax_class(value)]
@@ -32,12 +33,12 @@ impl From<BackendKindSyntax> for BackendKind {
     }
 }
 
-/// One `;`-terminated declaration in a PPVM header section.
+/// One directive in a PPVM header block.
 #[derive(Debug, Parse)]
 #[syntax_class(metadata)]
 pub enum HeaderDeclaration {
     #[pattern = "$0"]
-    Metadata(Metadata),
+    Standard(ProgramDirective<Value, Type>),
     #[pattern = "circuit.n_qubits $0"]
     NumQubits(usize),
     #[pattern = "circuit.coefficient_threshold $0"]
@@ -50,21 +51,36 @@ pub enum HeaderDeclaration {
     MaxPauliWeight(usize),
 }
 
-/// Collect header declarations into the program metadata and device info.
+impl HeaderDeclaration {
+    /// Render a directive using its SST spelling, including any function signature.
+    pub fn to_source(&self) -> eyre::Result<String> {
+        vihaco::Print::to_source(self)
+    }
+}
+
+impl StandardDirective for HeaderDeclaration {
+    type Value = Value;
+    type Type = Type;
+
+    fn as_standard(&self) -> Option<&ProgramDirective<Value, Type>> {
+        match self {
+            Self::Standard(directive) => Some(directive),
+            _ => None,
+        }
+    }
+}
+
+/// Collect header directives into program metadata with device info.
 ///
-/// Exactly one metadata block is required. A repeated `circuit.*` declaration
-/// overwrites the earlier one, as in the previous header syntax.
+/// A repeated `circuit.*` directive overwrites the earlier one.
 pub fn collect_header(
     declarations: impl IntoIterator<Item = HeaderDeclaration>,
-) -> eyre::Result<(Metadata, PPVMDeviceInfo)> {
-    let mut metadata = None;
+) -> eyre::Result<Metadata> {
+    let mut program = ProgramHeader::default();
     let mut info = PPVMDeviceInfo::default();
     for declaration in declarations {
         match declaration {
-            HeaderDeclaration::Metadata(m) => {
-                eyre::ensure!(metadata.is_none(), "duplicate metadata declaration");
-                metadata = Some(m);
-            }
+            HeaderDeclaration::Standard(directive) => program.push(directive),
             HeaderDeclaration::NumQubits(n) => info.n_qubits = n,
             HeaderDeclaration::CoefficientThreshold(t) => info.coefficient_threshold = t,
             HeaderDeclaration::Backend(b) => info.backend = b.into(),
@@ -72,6 +88,5 @@ pub fn collect_header(
             HeaderDeclaration::MaxPauliWeight(w) => info.max_pauli_weight = Some(w),
         }
     }
-    let metadata = metadata.ok_or_else(|| eyre::eyre!("missing program metadata"))?;
-    Ok((metadata, info))
+    program.finish(info)
 }

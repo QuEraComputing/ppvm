@@ -4,16 +4,16 @@
 //! Binary bytecode (`.ssb`) round-trip for PPVM modules.
 //!
 //! Serializes a compiled [`PPVMModule`] to a little-endian container — header
-//! (magic + version + device info) → strings → function/label metadata → code —
+//! (magic + version + device info) → strings → functions → structs → symbols → entry → code —
 //! and reads it back. Each instruction is a `u16` opcode followed by its
 //! payload fields, as listed in the opcode table below.
 
 use std::io::{Read, Write};
 use vihaco::instruction::{FromBytes, WriteBytes};
-use vihaco::module::{FunctionInfo, LabelInfo, Parameter, Signature};
+use vihaco::module::{FieldInfo, FunctionDecl, Parameter, Signature, StructInfo, Symbol};
 use vihaco::{HasInstructionSet, Type};
 use vihaco_circuit_isa::circuit;
-use vihaco_cpu::cpu;
+use vihaco_cpu::{FieldSlot, StructLayout, cpu};
 use vihaco_stdlib::debugger::dialect::debug;
 use vihaco_stdlib::program::program;
 
@@ -22,261 +22,316 @@ use crate::composite::{BackendKind, PPVM, PPVM_MAGIC, PPVMDeviceInfo};
 
 type Instruction = <PPVM as HasInstructionSet>::Runtime;
 
-/// Generate the opcode enum and the instruction encoder/decoder from one table.
-///
-/// An entry's opcode is its position in the table, so the table is append-only:
-/// reordering or removing an entry changes the opcodes of every later one.
-macro_rules! opcode_table {
-    ($( $variant:ident = $($seg:ident)::+ $(( $($field:ident: $ty:ty),* ))? ),* $(,)?) => {
-        #[allow(non_camel_case_types, clippy::enum_variant_names)]
-        #[repr(u16)]
-        enum Opcode {
-            $( $variant, )*
-        }
+// Vihaco provides codecs for Type and numeric words. CPU layouts are
+// resolved during lowering, so PPVM also stores their two indices/counts.
+trait LayoutBytes: Sized {
+    fn write_bytes(&self, w: &mut impl Write) -> eyre::Result<()>;
+    fn from_bytes(r: &mut impl Read) -> eyre::Result<Self>;
+}
 
+impl LayoutBytes for StructLayout {
+    fn write_bytes(&self, w: &mut impl Write) -> eyre::Result<()> {
+        write_u32(w, self.struct_id)?;
+        write_u32(w, self.field_count)
+    }
+
+    fn from_bytes(r: &mut impl Read) -> eyre::Result<Self> {
+        Ok(Self {
+            struct_id: read_u32(r)?,
+            field_count: read_u32(r)?,
+        })
+    }
+}
+
+impl LayoutBytes for FieldSlot {
+    fn write_bytes(&self, w: &mut impl Write) -> eyre::Result<()> {
+        write_u32(w, self.struct_id)?;
+        write_u32(w, self.slot)
+    }
+
+    fn from_bytes(r: &mut impl Read) -> eyre::Result<Self> {
+        Ok(Self {
+            struct_id: read_u32(r)?,
+            slot: read_u32(r)?,
+        })
+    }
+}
+
+#[cfg(test)]
+macro_rules! sample_operand {
+    (Type, $next:expr) => {
+        Type::array(Type::U64)
+    };
+    (StructLayout, $next:expr) => {
+        StructLayout {
+            struct_id: 2,
+            field_count: 3,
+        }
+    };
+    (FieldSlot, $next:expr) => {
+        FieldSlot {
+            struct_id: 2,
+            slot: 1,
+        }
+    };
+    ($ty:ident, $next:expr) => {
+        <$ty>::from($next())
+    };
+}
+
+/// Explicit wire IDs keep existing programs stable when instructions retire.
+macro_rules! opcode_table {
+    ($( $id:literal => $variant:ident = $($seg:ident)::+ $(( $($field:ident: $ty:ident),* ))? ),* $(,)?) => {
         fn write_instruction<W: Write>(inst: &Instruction, w: &mut W) -> eyre::Result<()> {
             match inst {
                 $( Instruction::$variant($($seg)::+ $(( $($field),* ))?) => {
-                    w.write_all(&(Opcode::$variant as u16).to_le_bytes())?;
+                    w.write_all(&($id as u16).to_le_bytes())?;
                     $( $( $field.write_bytes(w)?; )* )?
                 } )*
             }
             Ok(())
         }
 
-        fn read_instruction<R: Read>(r: &mut R) -> eyre::Result<Instruction> {
+        #[deny(unreachable_patterns)]
+        fn read_instruction<R: Read>(r: &mut R, version: u16) -> eyre::Result<Instruction> {
             let opcode = read_u16(r)?;
-            $( if opcode == Opcode::$variant as u16 {
-                return Ok(Instruction::$variant($($seg)::+ $(( $( <$ty>::from_bytes(r)? ),* ))?));
-            } )*
-            Err(eyre::eyre!("unknown opcode {opcode}"))
+            if version == INDEXED_LABEL_VERSION {
+                eyre::ensure!(!(30..=36).contains(&opcode),
+                    "unsupported v3 heap opcode {opcode}. Convert the source to typed heap operations and recompile");
+                eyre::ensure!(opcode <= 201, "unknown v3 opcode {opcode}");
+            }
+            match opcode {
+                $( $id => Ok(Instruction::$variant($($seg)::+ $(( $( <$ty>::from_bytes(r)? ),* ))?)), )*
+                _ => Err(eyre::eyre!("unknown opcode {opcode}")),
+            }
         }
 
-        /// One instance of every instruction, with distinct payload values.
         #[cfg(test)]
         fn every_instruction() -> Vec<Instruction> {
-            let mut next = 0u8;
-            let mut value = || {
-                next = next.wrapping_add(1);
-                next
-            };
-            vec![$( Instruction::$variant($($seg)::+ $(( $( <$ty>::from({ let _ = stringify!($field); value() }) ),* ))?), )*]
+            let mut values = 1u16..;
+            let mut next = || values.next().unwrap();
+            vec![$( Instruction::$variant($($seg)::+ $(( $( sample_operand!($ty, next) ),* ))?), )*]
         }
     };
 }
 
-// Append new instructions at the end of the table; never reorder or remove.
 opcode_table! {
     // execution::program
-    V_execution__program__Branch = program::Branch(a: u32),
-    V_execution__program__ConditionalBranch = program::ConditionalBranch(a: u32, b: u32),
-    V_execution__program__Return = program::Return(a: u32),
-    V_execution__program__IndirectCall = program::IndirectCall,
-    V_execution__program__Call = program::Call(a: u32, b: u32),
-    V_execution__program__Halt = program::Halt,
-    V_execution__program__LoadI32 = program::LoadI32(a: u32),
-    V_execution__program__LoadI64 = program::LoadI64(a: u32),
-    V_execution__program__LoadU32 = program::LoadU32(a: u32),
-    V_execution__program__LoadU64 = program::LoadU64(a: u32),
-    V_execution__program__LoadF32 = program::LoadF32(a: u32),
-    V_execution__program__LoadF64 = program::LoadF64(a: u32),
-    V_execution__program__LoadBool = program::LoadBool(a: u32),
-    V_execution__program__StoreI32 = program::StoreI32(a: u32),
-    V_execution__program__StoreI64 = program::StoreI64(a: u32),
-    V_execution__program__StoreU32 = program::StoreU32(a: u32),
-    V_execution__program__StoreU64 = program::StoreU64(a: u32),
-    V_execution__program__StoreF32 = program::StoreF32(a: u32),
-    V_execution__program__StoreF64 = program::StoreF64(a: u32),
-    V_execution__program__StoreBool = program::StoreBool(a: u32),
-    V_execution__program__Dup = program::Dup,
-    V_execution__program__ConstI32 = program::ConstI32(a: u64),
-    V_execution__program__ConstI64 = program::ConstI64(a: u64),
-    V_execution__program__ConstU32 = program::ConstU32(a: u64),
-    V_execution__program__ConstU64 = program::ConstU64(a: u64),
-    V_execution__program__ConstF32 = program::ConstF32(a: u64),
-    V_execution__program__ConstF64 = program::ConstF64(a: u64),
-    V_execution__program__ConstBool = program::ConstBool(a: u64),
-    V_execution__program__ConstString = program::ConstString(a: u64),
-    V_execution__program__ConstFunctionRef = program::ConstFunctionRef(a: u64),
-    V_execution__program__ConstHeapRef = program::ConstHeapRef(a: u64),
+    0 => V_execution__program__Branch = program::Branch(a: u32),
+    1 => V_execution__program__ConditionalBranch = program::ConditionalBranch(a: u32, b: u32),
+    2 => V_execution__program__Return = program::Return(a: u32),
+    3 => V_execution__program__IndirectCall = program::IndirectCall,
+    4 => V_execution__program__Call = program::Call(a: u32, b: u32),
+    5 => V_execution__program__Halt = program::Halt,
+    6 => V_execution__program__LoadI32 = program::LoadI32(a: u32),
+    7 => V_execution__program__LoadI64 = program::LoadI64(a: u32),
+    8 => V_execution__program__LoadU32 = program::LoadU32(a: u32),
+    9 => V_execution__program__LoadU64 = program::LoadU64(a: u32),
+    10 => V_execution__program__LoadF32 = program::LoadF32(a: u32),
+    11 => V_execution__program__LoadF64 = program::LoadF64(a: u32),
+    12 => V_execution__program__LoadBool = program::LoadBool(a: u32),
+    13 => V_execution__program__StoreI32 = program::StoreI32(a: u32),
+    14 => V_execution__program__StoreI64 = program::StoreI64(a: u32),
+    15 => V_execution__program__StoreU32 = program::StoreU32(a: u32),
+    16 => V_execution__program__StoreU64 = program::StoreU64(a: u32),
+    17 => V_execution__program__StoreF32 = program::StoreF32(a: u32),
+    18 => V_execution__program__StoreF64 = program::StoreF64(a: u32),
+    19 => V_execution__program__StoreBool = program::StoreBool(a: u32),
+    20 => V_execution__program__Dup = program::Dup,
+    21 => V_execution__program__ConstI32 = program::ConstI32(a: u64),
+    22 => V_execution__program__ConstI64 = program::ConstI64(a: u64),
+    23 => V_execution__program__ConstU32 = program::ConstU32(a: u64),
+    24 => V_execution__program__ConstU64 = program::ConstU64(a: u64),
+    25 => V_execution__program__ConstF32 = program::ConstF32(a: u64),
+    26 => V_execution__program__ConstF64 = program::ConstF64(a: u64),
+    27 => V_execution__program__ConstBool = program::ConstBool(a: u64),
+    28 => V_execution__program__ConstString = program::ConstString(a: u64),
+    29 => V_execution__program__ConstFunctionRef = program::ConstFunctionRef(a: u64),
     // cpu::cpu
-    V_cpu__cpu__HeapAlloc = cpu::HeapAlloc(a: u32),
-    V_cpu__cpu__GetItem = cpu::GetItem,
-    V_cpu__cpu__HeapDealloc = cpu::HeapDealloc,
-    V_cpu__cpu__HeapReserve = cpu::HeapReserve,
-    V_cpu__cpu__HeapPush = cpu::HeapPush,
-    V_cpu__cpu__HeapLen = cpu::HeapLen,
-    V_cpu__cpu__AddI32 = cpu::AddI32,
-    V_cpu__cpu__AddF32 = cpu::AddF32,
-    V_cpu__cpu__AddI64 = cpu::AddI64,
-    V_cpu__cpu__AddU32 = cpu::AddU32,
-    V_cpu__cpu__AddU64 = cpu::AddU64,
-    V_cpu__cpu__AddF64 = cpu::AddF64,
-    V_cpu__cpu__SubI32 = cpu::SubI32,
-    V_cpu__cpu__SubI64 = cpu::SubI64,
-    V_cpu__cpu__SubU32 = cpu::SubU32,
-    V_cpu__cpu__SubU64 = cpu::SubU64,
-    V_cpu__cpu__SubF32 = cpu::SubF32,
-    V_cpu__cpu__SubF64 = cpu::SubF64,
-    V_cpu__cpu__MulI32 = cpu::MulI32,
-    V_cpu__cpu__MulI64 = cpu::MulI64,
-    V_cpu__cpu__MulU32 = cpu::MulU32,
-    V_cpu__cpu__MulU64 = cpu::MulU64,
-    V_cpu__cpu__MulF32 = cpu::MulF32,
-    V_cpu__cpu__MulF64 = cpu::MulF64,
-    V_cpu__cpu__DivI32 = cpu::DivI32,
-    V_cpu__cpu__DivI64 = cpu::DivI64,
-    V_cpu__cpu__DivU32 = cpu::DivU32,
-    V_cpu__cpu__DivU64 = cpu::DivU64,
-    V_cpu__cpu__DivF32 = cpu::DivF32,
-    V_cpu__cpu__DivF64 = cpu::DivF64,
-    V_cpu__cpu__RemI32 = cpu::RemI32,
-    V_cpu__cpu__RemI64 = cpu::RemI64,
-    V_cpu__cpu__RemU32 = cpu::RemU32,
-    V_cpu__cpu__RemU64 = cpu::RemU64,
-    V_cpu__cpu__RemF32 = cpu::RemF32,
-    V_cpu__cpu__RemF64 = cpu::RemF64,
-    V_cpu__cpu__NegI32 = cpu::NegI32,
-    V_cpu__cpu__NegI64 = cpu::NegI64,
-    V_cpu__cpu__NegF32 = cpu::NegF32,
-    V_cpu__cpu__NegF64 = cpu::NegF64,
-    V_cpu__cpu__ShlI32 = cpu::ShlI32,
-    V_cpu__cpu__ShlI64 = cpu::ShlI64,
-    V_cpu__cpu__ShlU32 = cpu::ShlU32,
-    V_cpu__cpu__ShlU64 = cpu::ShlU64,
-    V_cpu__cpu__ShrI32 = cpu::ShrI32,
-    V_cpu__cpu__ShrI64 = cpu::ShrI64,
-    V_cpu__cpu__ShrU32 = cpu::ShrU32,
-    V_cpu__cpu__ShrU64 = cpu::ShrU64,
-    V_cpu__cpu__RolI32 = cpu::RolI32,
-    V_cpu__cpu__RolI64 = cpu::RolI64,
-    V_cpu__cpu__RolU32 = cpu::RolU32,
-    V_cpu__cpu__RolU64 = cpu::RolU64,
-    V_cpu__cpu__RorI32 = cpu::RorI32,
-    V_cpu__cpu__RorI64 = cpu::RorI64,
-    V_cpu__cpu__RorU32 = cpu::RorU32,
-    V_cpu__cpu__RorU64 = cpu::RorU64,
-    V_cpu__cpu__BitAndI32 = cpu::BitAndI32,
-    V_cpu__cpu__BitAndI64 = cpu::BitAndI64,
-    V_cpu__cpu__BitAndU32 = cpu::BitAndU32,
-    V_cpu__cpu__BitAndU64 = cpu::BitAndU64,
-    V_cpu__cpu__BitOrI32 = cpu::BitOrI32,
-    V_cpu__cpu__BitOrI64 = cpu::BitOrI64,
-    V_cpu__cpu__BitOrU32 = cpu::BitOrU32,
-    V_cpu__cpu__BitOrU64 = cpu::BitOrU64,
-    V_cpu__cpu__BitXorI32 = cpu::BitXorI32,
-    V_cpu__cpu__BitXorI64 = cpu::BitXorI64,
-    V_cpu__cpu__BitXorU32 = cpu::BitXorU32,
-    V_cpu__cpu__BitXorU64 = cpu::BitXorU64,
-    V_cpu__cpu__Not = cpu::Not,
-    V_cpu__cpu__And = cpu::And,
-    V_cpu__cpu__Or = cpu::Or,
-    V_cpu__cpu__Xor = cpu::Xor,
-    V_cpu__cpu__EqI32 = cpu::EqI32,
-    V_cpu__cpu__EqI64 = cpu::EqI64,
-    V_cpu__cpu__EqU32 = cpu::EqU32,
-    V_cpu__cpu__EqU64 = cpu::EqU64,
-    V_cpu__cpu__EqF32 = cpu::EqF32,
-    V_cpu__cpu__EqF64 = cpu::EqF64,
-    V_cpu__cpu__NeI32 = cpu::NeI32,
-    V_cpu__cpu__NeI64 = cpu::NeI64,
-    V_cpu__cpu__NeU32 = cpu::NeU32,
-    V_cpu__cpu__NeU64 = cpu::NeU64,
-    V_cpu__cpu__NeF32 = cpu::NeF32,
-    V_cpu__cpu__NeF64 = cpu::NeF64,
-    V_cpu__cpu__LtI32 = cpu::LtI32,
-    V_cpu__cpu__LtI64 = cpu::LtI64,
-    V_cpu__cpu__LtU32 = cpu::LtU32,
-    V_cpu__cpu__LtU64 = cpu::LtU64,
-    V_cpu__cpu__LtF32 = cpu::LtF32,
-    V_cpu__cpu__LtF64 = cpu::LtF64,
-    V_cpu__cpu__GtI32 = cpu::GtI32,
-    V_cpu__cpu__GtI64 = cpu::GtI64,
-    V_cpu__cpu__GtU32 = cpu::GtU32,
-    V_cpu__cpu__GtU64 = cpu::GtU64,
-    V_cpu__cpu__GtF32 = cpu::GtF32,
-    V_cpu__cpu__GtF64 = cpu::GtF64,
-    V_cpu__cpu__LeI32 = cpu::LeI32,
-    V_cpu__cpu__LeI64 = cpu::LeI64,
-    V_cpu__cpu__LeU32 = cpu::LeU32,
-    V_cpu__cpu__LeU64 = cpu::LeU64,
-    V_cpu__cpu__LeF32 = cpu::LeF32,
-    V_cpu__cpu__LeF64 = cpu::LeF64,
-    V_cpu__cpu__GeI32 = cpu::GeI32,
-    V_cpu__cpu__GeI64 = cpu::GeI64,
-    V_cpu__cpu__GeU32 = cpu::GeU32,
-    V_cpu__cpu__GeU64 = cpu::GeU64,
-    V_cpu__cpu__GeF32 = cpu::GeF32,
-    V_cpu__cpu__GeF64 = cpu::GeF64,
+    33 => V_cpu__cpu__HeapDealloc = cpu::HeapDealloc,
+    37 => V_cpu__cpu__AddI32 = cpu::AddI32,
+    38 => V_cpu__cpu__AddF32 = cpu::AddF32,
+    39 => V_cpu__cpu__AddI64 = cpu::AddI64,
+    40 => V_cpu__cpu__AddU32 = cpu::AddU32,
+    41 => V_cpu__cpu__AddU64 = cpu::AddU64,
+    42 => V_cpu__cpu__AddF64 = cpu::AddF64,
+    43 => V_cpu__cpu__SubI32 = cpu::SubI32,
+    44 => V_cpu__cpu__SubI64 = cpu::SubI64,
+    45 => V_cpu__cpu__SubU32 = cpu::SubU32,
+    46 => V_cpu__cpu__SubU64 = cpu::SubU64,
+    47 => V_cpu__cpu__SubF32 = cpu::SubF32,
+    48 => V_cpu__cpu__SubF64 = cpu::SubF64,
+    49 => V_cpu__cpu__MulI32 = cpu::MulI32,
+    50 => V_cpu__cpu__MulI64 = cpu::MulI64,
+    51 => V_cpu__cpu__MulU32 = cpu::MulU32,
+    52 => V_cpu__cpu__MulU64 = cpu::MulU64,
+    53 => V_cpu__cpu__MulF32 = cpu::MulF32,
+    54 => V_cpu__cpu__MulF64 = cpu::MulF64,
+    55 => V_cpu__cpu__DivI32 = cpu::DivI32,
+    56 => V_cpu__cpu__DivI64 = cpu::DivI64,
+    57 => V_cpu__cpu__DivU32 = cpu::DivU32,
+    58 => V_cpu__cpu__DivU64 = cpu::DivU64,
+    59 => V_cpu__cpu__DivF32 = cpu::DivF32,
+    60 => V_cpu__cpu__DivF64 = cpu::DivF64,
+    61 => V_cpu__cpu__RemI32 = cpu::RemI32,
+    62 => V_cpu__cpu__RemI64 = cpu::RemI64,
+    63 => V_cpu__cpu__RemU32 = cpu::RemU32,
+    64 => V_cpu__cpu__RemU64 = cpu::RemU64,
+    65 => V_cpu__cpu__RemF32 = cpu::RemF32,
+    66 => V_cpu__cpu__RemF64 = cpu::RemF64,
+    67 => V_cpu__cpu__NegI32 = cpu::NegI32,
+    68 => V_cpu__cpu__NegI64 = cpu::NegI64,
+    69 => V_cpu__cpu__NegF32 = cpu::NegF32,
+    70 => V_cpu__cpu__NegF64 = cpu::NegF64,
+    71 => V_cpu__cpu__ShlI32 = cpu::ShlI32,
+    72 => V_cpu__cpu__ShlI64 = cpu::ShlI64,
+    73 => V_cpu__cpu__ShlU32 = cpu::ShlU32,
+    74 => V_cpu__cpu__ShlU64 = cpu::ShlU64,
+    75 => V_cpu__cpu__ShrI32 = cpu::ShrI32,
+    76 => V_cpu__cpu__ShrI64 = cpu::ShrI64,
+    77 => V_cpu__cpu__ShrU32 = cpu::ShrU32,
+    78 => V_cpu__cpu__ShrU64 = cpu::ShrU64,
+    79 => V_cpu__cpu__RolI32 = cpu::RolI32,
+    80 => V_cpu__cpu__RolI64 = cpu::RolI64,
+    81 => V_cpu__cpu__RolU32 = cpu::RolU32,
+    82 => V_cpu__cpu__RolU64 = cpu::RolU64,
+    83 => V_cpu__cpu__RorI32 = cpu::RorI32,
+    84 => V_cpu__cpu__RorI64 = cpu::RorI64,
+    85 => V_cpu__cpu__RorU32 = cpu::RorU32,
+    86 => V_cpu__cpu__RorU64 = cpu::RorU64,
+    87 => V_cpu__cpu__BitAndI32 = cpu::BitAndI32,
+    88 => V_cpu__cpu__BitAndI64 = cpu::BitAndI64,
+    89 => V_cpu__cpu__BitAndU32 = cpu::BitAndU32,
+    90 => V_cpu__cpu__BitAndU64 = cpu::BitAndU64,
+    91 => V_cpu__cpu__BitOrI32 = cpu::BitOrI32,
+    92 => V_cpu__cpu__BitOrI64 = cpu::BitOrI64,
+    93 => V_cpu__cpu__BitOrU32 = cpu::BitOrU32,
+    94 => V_cpu__cpu__BitOrU64 = cpu::BitOrU64,
+    95 => V_cpu__cpu__BitXorI32 = cpu::BitXorI32,
+    96 => V_cpu__cpu__BitXorI64 = cpu::BitXorI64,
+    97 => V_cpu__cpu__BitXorU32 = cpu::BitXorU32,
+    98 => V_cpu__cpu__BitXorU64 = cpu::BitXorU64,
+    99 => V_cpu__cpu__Not = cpu::Not,
+    100 => V_cpu__cpu__And = cpu::And,
+    101 => V_cpu__cpu__Or = cpu::Or,
+    102 => V_cpu__cpu__Xor = cpu::Xor,
+    103 => V_cpu__cpu__EqI32 = cpu::EqI32,
+    104 => V_cpu__cpu__EqI64 = cpu::EqI64,
+    105 => V_cpu__cpu__EqU32 = cpu::EqU32,
+    106 => V_cpu__cpu__EqU64 = cpu::EqU64,
+    107 => V_cpu__cpu__EqF32 = cpu::EqF32,
+    108 => V_cpu__cpu__EqF64 = cpu::EqF64,
+    109 => V_cpu__cpu__NeI32 = cpu::NeI32,
+    110 => V_cpu__cpu__NeI64 = cpu::NeI64,
+    111 => V_cpu__cpu__NeU32 = cpu::NeU32,
+    112 => V_cpu__cpu__NeU64 = cpu::NeU64,
+    113 => V_cpu__cpu__NeF32 = cpu::NeF32,
+    114 => V_cpu__cpu__NeF64 = cpu::NeF64,
+    115 => V_cpu__cpu__LtI32 = cpu::LtI32,
+    116 => V_cpu__cpu__LtI64 = cpu::LtI64,
+    117 => V_cpu__cpu__LtU32 = cpu::LtU32,
+    118 => V_cpu__cpu__LtU64 = cpu::LtU64,
+    119 => V_cpu__cpu__LtF32 = cpu::LtF32,
+    120 => V_cpu__cpu__LtF64 = cpu::LtF64,
+    121 => V_cpu__cpu__GtI32 = cpu::GtI32,
+    122 => V_cpu__cpu__GtI64 = cpu::GtI64,
+    123 => V_cpu__cpu__GtU32 = cpu::GtU32,
+    124 => V_cpu__cpu__GtU64 = cpu::GtU64,
+    125 => V_cpu__cpu__GtF32 = cpu::GtF32,
+    126 => V_cpu__cpu__GtF64 = cpu::GtF64,
+    127 => V_cpu__cpu__LeI32 = cpu::LeI32,
+    128 => V_cpu__cpu__LeI64 = cpu::LeI64,
+    129 => V_cpu__cpu__LeU32 = cpu::LeU32,
+    130 => V_cpu__cpu__LeU64 = cpu::LeU64,
+    131 => V_cpu__cpu__LeF32 = cpu::LeF32,
+    132 => V_cpu__cpu__LeF64 = cpu::LeF64,
+    133 => V_cpu__cpu__GeI32 = cpu::GeI32,
+    134 => V_cpu__cpu__GeI64 = cpu::GeI64,
+    135 => V_cpu__cpu__GeU32 = cpu::GeU32,
+    136 => V_cpu__cpu__GeU64 = cpu::GeU64,
+    137 => V_cpu__cpu__GeF32 = cpu::GeF32,
+    138 => V_cpu__cpu__GeF64 = cpu::GeF64,
     // circuit::circuit
-    V_circuit__circuit__XMany = circuit::XMany,
-    V_circuit__circuit__YMany = circuit::YMany,
-    V_circuit__circuit__ZMany = circuit::ZMany,
-    V_circuit__circuit__HMany = circuit::HMany,
-    V_circuit__circuit__SMany = circuit::SMany,
-    V_circuit__circuit__SAdjMany = circuit::SAdjMany,
-    V_circuit__circuit__TMany = circuit::TMany,
-    V_circuit__circuit__TAdjMany = circuit::TAdjMany,
-    V_circuit__circuit__SqrtXMany = circuit::SqrtXMany,
-    V_circuit__circuit__SqrtXAdjMany = circuit::SqrtXAdjMany,
-    V_circuit__circuit__SqrtYMany = circuit::SqrtYMany,
-    V_circuit__circuit__SqrtYAdjMany = circuit::SqrtYAdjMany,
-    V_circuit__circuit__ResetMany = circuit::ResetMany,
-    V_circuit__circuit__MeasureMany = circuit::MeasureMany,
-    V_circuit__circuit__CNOTMany = circuit::CNOTMany,
-    V_circuit__circuit__CZMany = circuit::CZMany,
-    V_circuit__circuit__RXMany = circuit::RXMany,
-    V_circuit__circuit__RYMany = circuit::RYMany,
-    V_circuit__circuit__RZMany = circuit::RZMany,
-    V_circuit__circuit__DepolarizeMany = circuit::DepolarizeMany,
-    V_circuit__circuit__LossMany = circuit::LossMany,
-    V_circuit__circuit__RXXMany = circuit::RXXMany,
-    V_circuit__circuit__RYYMany = circuit::RYYMany,
-    V_circuit__circuit__RZZMany = circuit::RZZMany,
-    V_circuit__circuit__Depolarize2Many = circuit::Depolarize2Many,
-    V_circuit__circuit__U3Many = circuit::U3Many,
-    V_circuit__circuit__PauliErrorMany = circuit::PauliErrorMany,
-    V_circuit__circuit__CorrelatedLossMany = circuit::CorrelatedLossMany,
-    V_circuit__circuit__TwoQubitPauliErrorMany = circuit::TwoQubitPauliErrorMany,
-    V_circuit__circuit__TwoQubitPauliError = circuit::TwoQubitPauliError,
-    V_circuit__circuit__Truncate = circuit::Truncate,
-    V_circuit__circuit__Trace = circuit::Trace,
-    V_circuit__circuit__X = circuit::X,
-    V_circuit__circuit__Y = circuit::Y,
-    V_circuit__circuit__Z = circuit::Z,
-    V_circuit__circuit__H = circuit::H,
-    V_circuit__circuit__SqrtXAdj = circuit::SqrtXAdj,
-    V_circuit__circuit__SqrtX = circuit::SqrtX,
-    V_circuit__circuit__SqrtYAdj = circuit::SqrtYAdj,
-    V_circuit__circuit__SqrtY = circuit::SqrtY,
-    V_circuit__circuit__SAdj = circuit::SAdj,
-    V_circuit__circuit__S = circuit::S,
-    V_circuit__circuit__CNOT = circuit::CNOT,
-    V_circuit__circuit__CZ = circuit::CZ,
-    V_circuit__circuit__TAdj = circuit::TAdj,
-    V_circuit__circuit__T = circuit::T,
-    V_circuit__circuit__RXX = circuit::RXX,
-    V_circuit__circuit__RYY = circuit::RYY,
-    V_circuit__circuit__RZZ = circuit::RZZ,
-    V_circuit__circuit__RX = circuit::RX,
-    V_circuit__circuit__RY = circuit::RY,
-    V_circuit__circuit__RZ = circuit::RZ,
-    V_circuit__circuit__U3 = circuit::U3,
-    V_circuit__circuit__Measure = circuit::Measure,
-    V_circuit__circuit__Reset = circuit::Reset,
-    V_circuit__circuit__R = circuit::R,
-    V_circuit__circuit__Loss = circuit::Loss,
-    V_circuit__circuit__CorrelatedLoss = circuit::CorrelatedLoss,
-    V_circuit__circuit__PauliError = circuit::PauliError,
-    V_circuit__circuit__Depolarize2 = circuit::Depolarize2,
-    V_circuit__circuit__Depolarize = circuit::Depolarize,
-    V_circuit__circuit__Leakage = circuit::Leakage,
+    139 => V_circuit__circuit__XMany = circuit::XMany,
+    140 => V_circuit__circuit__YMany = circuit::YMany,
+    141 => V_circuit__circuit__ZMany = circuit::ZMany,
+    142 => V_circuit__circuit__HMany = circuit::HMany,
+    143 => V_circuit__circuit__SMany = circuit::SMany,
+    144 => V_circuit__circuit__SAdjMany = circuit::SAdjMany,
+    145 => V_circuit__circuit__TMany = circuit::TMany,
+    146 => V_circuit__circuit__TAdjMany = circuit::TAdjMany,
+    147 => V_circuit__circuit__SqrtXMany = circuit::SqrtXMany,
+    148 => V_circuit__circuit__SqrtXAdjMany = circuit::SqrtXAdjMany,
+    149 => V_circuit__circuit__SqrtYMany = circuit::SqrtYMany,
+    150 => V_circuit__circuit__SqrtYAdjMany = circuit::SqrtYAdjMany,
+    151 => V_circuit__circuit__ResetMany = circuit::ResetMany,
+    152 => V_circuit__circuit__MeasureMany = circuit::MeasureMany,
+    153 => V_circuit__circuit__CNOTMany = circuit::CNOTMany,
+    154 => V_circuit__circuit__CZMany = circuit::CZMany,
+    155 => V_circuit__circuit__RXMany = circuit::RXMany,
+    156 => V_circuit__circuit__RYMany = circuit::RYMany,
+    157 => V_circuit__circuit__RZMany = circuit::RZMany,
+    158 => V_circuit__circuit__DepolarizeMany = circuit::DepolarizeMany,
+    159 => V_circuit__circuit__LossMany = circuit::LossMany,
+    160 => V_circuit__circuit__RXXMany = circuit::RXXMany,
+    161 => V_circuit__circuit__RYYMany = circuit::RYYMany,
+    162 => V_circuit__circuit__RZZMany = circuit::RZZMany,
+    163 => V_circuit__circuit__Depolarize2Many = circuit::Depolarize2Many,
+    164 => V_circuit__circuit__U3Many = circuit::U3Many,
+    165 => V_circuit__circuit__PauliErrorMany = circuit::PauliErrorMany,
+    166 => V_circuit__circuit__CorrelatedLossMany = circuit::CorrelatedLossMany,
+    167 => V_circuit__circuit__TwoQubitPauliErrorMany = circuit::TwoQubitPauliErrorMany,
+    168 => V_circuit__circuit__TwoQubitPauliError = circuit::TwoQubitPauliError,
+    169 => V_circuit__circuit__Truncate = circuit::Truncate,
+    170 => V_circuit__circuit__Trace = circuit::Trace,
+    171 => V_circuit__circuit__X = circuit::X,
+    172 => V_circuit__circuit__Y = circuit::Y,
+    173 => V_circuit__circuit__Z = circuit::Z,
+    174 => V_circuit__circuit__H = circuit::H,
+    175 => V_circuit__circuit__SqrtXAdj = circuit::SqrtXAdj,
+    176 => V_circuit__circuit__SqrtX = circuit::SqrtX,
+    177 => V_circuit__circuit__SqrtYAdj = circuit::SqrtYAdj,
+    178 => V_circuit__circuit__SqrtY = circuit::SqrtY,
+    179 => V_circuit__circuit__SAdj = circuit::SAdj,
+    180 => V_circuit__circuit__S = circuit::S,
+    181 => V_circuit__circuit__CNOT = circuit::CNOT,
+    182 => V_circuit__circuit__CZ = circuit::CZ,
+    183 => V_circuit__circuit__TAdj = circuit::TAdj,
+    184 => V_circuit__circuit__T = circuit::T,
+    185 => V_circuit__circuit__RXX = circuit::RXX,
+    186 => V_circuit__circuit__RYY = circuit::RYY,
+    187 => V_circuit__circuit__RZZ = circuit::RZZ,
+    188 => V_circuit__circuit__RX = circuit::RX,
+    189 => V_circuit__circuit__RY = circuit::RY,
+    190 => V_circuit__circuit__RZ = circuit::RZ,
+    191 => V_circuit__circuit__U3 = circuit::U3,
+    192 => V_circuit__circuit__Measure = circuit::Measure,
+    193 => V_circuit__circuit__Reset = circuit::Reset,
+    194 => V_circuit__circuit__R = circuit::R,
+    195 => V_circuit__circuit__Loss = circuit::Loss,
+    196 => V_circuit__circuit__CorrelatedLoss = circuit::CorrelatedLoss,
+    197 => V_circuit__circuit__PauliError = circuit::PauliError,
+    198 => V_circuit__circuit__Depolarize2 = circuit::Depolarize2,
+    199 => V_circuit__circuit__Depolarize = circuit::Depolarize,
+    200 => V_circuit__circuit__Leakage = circuit::Leakage,
     // debugger::debug
-    V_debugger__debug__Breakpoint = debug::Breakpoint,
+    201 => V_debugger__debug__Breakpoint = debug::Breakpoint,
+    // Typed heap (v5). Retired IDs 30–32 and 34–36 stay reserved.
+    202 => V_cpu__cpu__ArrayNew = cpu::ArrayNew(ty: Type, count: u32),
+    203 => V_cpu__cpu__ArrayGet = cpu::ArrayGet(ty: Type),
+    204 => V_cpu__cpu__ArraySet = cpu::ArraySet(ty: Type),
+    205 => V_cpu__cpu__ArrayReserve = cpu::ArrayReserve(ty: Type),
+    206 => V_cpu__cpu__ArrayPush = cpu::ArrayPush(ty: Type),
+    207 => V_cpu__cpu__ArrayLen = cpu::ArrayLen,
+    208 => V_cpu__cpu__StructNew = cpu::StructNew(layout: StructLayout),
+    209 => V_cpu__cpu__GetField = cpu::GetField(field: FieldSlot),
+    210 => V_cpu__cpu__SetField = cpu::SetField(field: FieldSlot),
 }
 
-/// Current `.ssb` format version. The reader rejects any other version.
-pub const PPVM_BYTECODE_VERSION: u16 = 3;
+/// Current `.ssb` format version. v5 adds struct declarations and typed heap
+/// instructions. v4 was an unpublished flat-SST prototype.
+pub const PPVM_BYTECODE_VERSION: u16 = 5;
+const INDEXED_LABEL_VERSION: u16 = 3;
 
 /// Byte length of the fixed portion of the header. The actual `header_size`
 /// in the stream may exceed this when the optional `observable` string is
@@ -313,12 +368,13 @@ pub fn write_module<W: Write>(module: &PPVMModule, w: &mut W) -> eyre::Result<()
             observable_bytes.len()
         )
     })?;
-    let observable_trailer: u32 = if info.observable.is_some() {
-        4 + observable_len
+    let header_size = if info.observable.is_some() {
+        (FIXED_HEADER_SIZE + 4)
+            .checked_add(observable_len)
+            .ok_or_else(|| eyre::eyre!("device header exceeds u32"))?
     } else {
-        0
+        FIXED_HEADER_SIZE
     };
-    let header_size = FIXED_HEADER_SIZE + observable_trailer;
 
     // Header.
     w.write_all(&PPVM_MAGIC.to_le_bytes())?;
@@ -353,14 +409,11 @@ pub fn write_module<W: Write>(module: &PPVMModule, w: &mut W) -> eyre::Result<()
         w.write_all(s.as_bytes())?;
     }
 
-    // Metadata section: function and label tables are required for calls and
-    // branches to retain their resolved targets after a bytecode round trip.
+    // v5 derives function ranges from the symbols, just like SST.
     write_u32(w, u32::try_from(module.functions.len())?)?;
     for function in &module.functions {
         write_u32(w, function.name)?;
         write_u32(w, function.local_count)?;
-        write_u32(w, function.start_address)?;
-        write_u32(w, function.end_address)?;
         write_u32(w, function.file)?;
         write_u32(w, u32::try_from(function.signature.params.len())?)?;
         for parameter in &function.signature.params {
@@ -372,14 +425,24 @@ pub fn write_module<W: Write>(module: &PPVMModule, w: &mut W) -> eyre::Result<()
             ty.write_bytes(w)?;
         }
     }
-    write_u32(w, u32::try_from(module.labels.len())?)?;
-    for label in &module.labels {
-        write_u32(w, label.address)?;
-        write_u32(w, label.name)?;
+    write_u32(w, u32::try_from(module.structs.len())?)?;
+    for info in &module.structs {
+        write_u32(w, info.name)?;
+        write_u32(w, u32::try_from(info.fields.len())?)?;
+        for field in &info.fields {
+            write_u32(w, field.name)?;
+            field.ty.write_bytes(w)?;
+        }
+    }
+    write_u32(w, u32::try_from(module.symbols.len())?)?;
+    for symbol in &module.symbols {
+        write_u32(w, symbol.address)?;
+        write_u32(w, u32::try_from(symbol.name.len())?)?;
+        w.write_all(symbol.name.as_bytes())?;
     }
     write_u32(w, module.main_function.unwrap_or(u32::MAX))?;
 
-    // Code section: count, then each instruction's fixed-width frame.
+    // Code section: count, then the opcode and payload of each instruction.
     let code_count =
         u32::try_from(module.code.len()).map_err(|_| eyre::eyre!("code length exceeds u32"))?;
     w.write_all(&code_count.to_le_bytes())?;
@@ -400,7 +463,7 @@ pub fn read_module<R: Read>(r: &mut R) -> eyre::Result<PPVMModule> {
         ));
     }
     let version = read_u16(r)?;
-    if version != PPVM_BYTECODE_VERSION {
+    if !matches!(version, INDEXED_LABEL_VERSION | PPVM_BYTECODE_VERSION) {
         return Err(eyre::eyre!("unsupported bytecode version {version}"));
     }
     let header_size = read_u32(r)?;
@@ -423,12 +486,7 @@ pub fn read_module<R: Read>(r: &mut R) -> eyre::Result<PPVMModule> {
     let observable_present = read_u8(r)?;
     let observable = match observable_present {
         0 => None,
-        1 => {
-            let len = read_u32(r)? as usize;
-            let mut bytes = vec![0u8; len];
-            r.read_exact(&mut bytes)?;
-            Some(String::from_utf8(bytes)?)
-        }
+        1 => Some(read_string(r)?),
         other => {
             return Err(eyre::eyre!("invalid observable presence byte {other}"));
         }
@@ -436,37 +494,43 @@ pub fn read_module<R: Read>(r: &mut R) -> eyre::Result<PPVMModule> {
 
     // Sections begin at `header_size`; skip any header bytes beyond what this
     // reader knows about (forward compat / self-description).
-    let consumed = FIXED_HEADER_SIZE
-        + if observable.is_some() {
-            4 + u32::try_from(observable.as_deref().unwrap().len())
-                .map_err(|_| eyre::eyre!("observable length does not fit in u32"))?
-        } else {
-            0
-        };
-    if header_size < consumed {
-        return Err(eyre::eyre!(
-            "header_size {header_size} smaller than the {consumed} bytes already consumed"
-        ));
-    }
-    skip_bytes(r, u64::from(header_size - consumed))?;
+    let consumed =
+        u64::from(FIXED_HEADER_SIZE) + observable.as_ref().map_or(0, |s| 4 + s.len() as u64);
+    let padding = u64::from(header_size)
+        .checked_sub(consumed)
+        .ok_or_else(|| {
+            eyre::eyre!(
+                "header_size {header_size} smaller than the {consumed} bytes already consumed"
+            )
+        })?;
+    skip_bytes(r, padding)?;
 
     // Don't pre-allocate from an untrusted count; grow as entries are read.
     let string_count = read_u32(r)?;
     let mut strings = Vec::new();
     for _ in 0..string_count {
-        let len = read_u32(r)? as usize;
-        let mut bytes = vec![0u8; len];
-        r.read_exact(&mut bytes)?;
-        strings.push(String::from_utf8(bytes)?);
+        strings.push(read_string(r)?);
     }
 
     let function_count = read_u32(r)?;
     let mut functions = Vec::new();
+    let mut symbols = Vec::new();
+    let mut legacy_ends = Vec::new();
     for _ in 0..function_count {
         let name = read_u32(r)?;
         let local_count = read_u32(r)?;
-        let start_address = read_u32(r)?;
-        let end_address = read_u32(r)?;
+        if version == INDEXED_LABEL_VERSION {
+            // In v3 only branch labels had their own table.
+            let address = read_u32(r)?;
+            legacy_ends.push(read_u32(r)?);
+            let name = strings
+                .get(name as usize)
+                .ok_or_else(|| eyre::eyre!("function name index {name} is out of bounds"))?;
+            symbols.push(Symbol {
+                name: name.clone(),
+                address,
+            });
+        }
         let file = read_u32(r)?;
         let parameter_count = read_u32(r)?;
         let mut params = Vec::new();
@@ -481,22 +545,40 @@ pub fn read_module<R: Read>(r: &mut R) -> eyre::Result<PPVMModule> {
         for _ in 0..return_count {
             ret.push(Type::from_bytes(r)?);
         }
-        functions.push(FunctionInfo {
+        functions.push(FunctionDecl {
             name,
             signature: Signature { params, ret },
             local_count,
-            start_address,
-            end_address,
             file,
         });
     }
-    let label_count = read_u32(r)?;
-    let mut labels = Vec::new();
-    for _ in 0..label_count {
-        labels.push(LabelInfo {
-            address: read_u32(r)?,
-            name: read_u32(r)?,
-        });
+    let mut structs = Vec::new();
+    if version == PPVM_BYTECODE_VERSION {
+        for _ in 0..read_u32(r)? {
+            let name = read_u32(r)?;
+            let mut fields = Vec::new();
+            for _ in 0..read_u32(r)? {
+                fields.push(FieldInfo {
+                    name: read_u32(r)?,
+                    ty: Type::from_bytes(r)?,
+                });
+            }
+            structs.push(StructInfo { name, fields });
+        }
+    }
+    let symbol_count = read_u32(r)?;
+    for _ in 0..symbol_count {
+        let address = read_u32(r)?;
+        let name = if version == INDEXED_LABEL_VERSION {
+            let index = read_u32(r)? as usize;
+            strings
+                .get(index)
+                .ok_or_else(|| eyre::eyre!("label name index {index} is out of bounds"))?
+                .clone()
+        } else {
+            read_string(r)?
+        };
+        symbols.push(Symbol { name, address });
     }
     let main = read_u32(r)?;
     let main_function = (main != u32::MAX).then_some(main);
@@ -504,10 +586,10 @@ pub fn read_module<R: Read>(r: &mut R) -> eyre::Result<PPVMModule> {
     let code_count = read_u32(r)?;
     let mut code = Vec::new();
     for _ in 0..code_count {
-        code.push(read_instruction(r)?);
+        code.push(read_instruction(r, version)?);
     }
 
-    Ok(PPVMModule {
+    let metadata = crate::header::Metadata {
         extra: PPVMDeviceInfo {
             magic,
             n_qubits,
@@ -518,11 +600,60 @@ pub fn read_module<R: Read>(r: &mut R) -> eyre::Result<PPVMModule> {
         },
         strings,
         functions,
-        labels,
+        structs,
         main_function,
-        code,
-        ..Default::default()
-    })
+        constants: Vec::new(),
+        source_symbols: Vec::new(),
+    };
+    let module = metadata.into_module(code, symbols)?;
+    for (function, end) in module.functions.iter().zip(legacy_ends) {
+        eyre::ensure!(
+            function.end_address == end,
+            "inconsistent v3 function range"
+        );
+    }
+    validate_heap_operands(&module)?;
+    Ok(module)
+}
+
+// Binary inputs bypass SST lowering. Check the embedded CPU layouts against
+// the declarations before the machine can use them to consume stack values.
+fn validate_heap_operands(module: &PPVMModule) -> eyre::Result<()> {
+    let field_count = |id: u32| {
+        module
+            .structs
+            .get(id as usize)
+            .map(|s| s.fields.len())
+            .ok_or_else(|| eyre::eyre!("unknown struct index {id}"))
+    };
+    for inst in &module.code {
+        match inst {
+            Instruction::V_cpu__cpu__StructNew(cpu::StructNew(layout)) => {
+                eyre::ensure!(
+                    layout.field_count as usize == field_count(layout.struct_id)?,
+                    "incorrect struct field count"
+                );
+            }
+            Instruction::V_cpu__cpu__GetField(cpu::GetField(field))
+            | Instruction::V_cpu__cpu__SetField(cpu::SetField(field)) => {
+                eyre::ensure!(
+                    (field.slot as usize) < field_count(field.struct_id)?,
+                    "invalid struct field slot"
+                );
+            }
+            Instruction::V_cpu__cpu__ArrayNew(cpu::ArrayNew(ty, _))
+            | Instruction::V_cpu__cpu__ArrayGet(cpu::ArrayGet(ty))
+            | Instruction::V_cpu__cpu__ArraySet(cpu::ArraySet(ty))
+            | Instruction::V_cpu__cpu__ArrayReserve(cpu::ArrayReserve(ty))
+            | Instruction::V_cpu__cpu__ArrayPush(cpu::ArrayPush(ty)) => {
+                let mut valid = Ok(());
+                ty.visit_struct_refs(&mut |id| valid = field_count(id).map(|_| ()));
+                valid?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn backend_to_u8(backend: BackendKind) -> u8 {
@@ -567,6 +698,15 @@ pub fn is_bytecode(bytes: &[u8]) -> bool {
 pub fn compile_to_bytes(source: &str) -> eyre::Result<Vec<u8>> {
     let module = crate::compile_program(source)?;
     module_to_bytes(&module)
+}
+
+fn read_string(r: &mut impl Read) -> eyre::Result<String> {
+    // Only allocate as bytes arrive, even if the length prefix is corrupt.
+    let len = u64::from(read_u32(r)?);
+    let mut bytes = Vec::new();
+    let read = r.take(len).read_to_end(&mut bytes)?;
+    eyre::ensure!(read as u64 == len, "truncated bytecode string");
+    Ok(String::from_utf8(bytes)?)
 }
 
 fn read_u8<R: Read>(r: &mut R) -> eyre::Result<u8> {
@@ -634,14 +774,80 @@ mod tests {
 
     #[test]
     fn every_instruction_round_trips() {
-        let mut m = PPVMModule::default();
-        m.extra.n_qubits = 1;
-        m.code = every_instruction();
-        assert_eq!(
-            m.code.len(),
-            Opcode::V_debugger__debug__Breakpoint as usize + 1
-        );
-        assert_eq!(round_trip(&m), m);
+        for inst in every_instruction() {
+            let mut bytes = Vec::new();
+            write_instruction(&inst, &mut bytes).unwrap();
+            let mut input = bytes.as_slice();
+            assert_eq!(
+                read_instruction(&mut input, PPVM_BYTECODE_VERSION).unwrap(),
+                inst
+            );
+            assert!(input.is_empty());
+        }
+    }
+
+    #[test]
+    fn legacy_opcode_numbers_are_stable() {
+        for (opcode, inst) in [
+            (37u16, Instruction::V_cpu__cpu__AddI32(cpu::AddI32)),
+            (171, Instruction::V_circuit__circuit__X(circuit::X)),
+            (
+                201,
+                Instruction::V_debugger__debug__Breakpoint(debug::Breakpoint),
+            ),
+        ] {
+            let mut buf = Vec::new();
+            write_instruction(&inst, &mut buf).unwrap();
+            assert_eq!(buf, opcode.to_le_bytes());
+        }
+        for opcode in 30u16..=36 {
+            let err = read_instruction(&mut opcode.to_le_bytes().as_slice(), INDEXED_LABEL_VERSION)
+                .unwrap_err();
+            assert!(err.to_string().contains("v3 heap opcode"), "{err}");
+        }
+        for opcode in 202u16..=210 {
+            assert!(
+                read_instruction(&mut opcode.to_le_bytes().as_slice(), INDEXED_LABEL_VERSION)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_struct_operands() -> eyre::Result<()> {
+        let mut module = compile_program(include_str!("../tests/typed_heap.sst"))?;
+        for inst in [
+            Instruction::V_cpu__cpu__StructNew(cpu::StructNew(StructLayout {
+                struct_id: 0,
+                field_count: 99,
+            })),
+            Instruction::V_cpu__cpu__GetField(cpu::GetField(FieldSlot {
+                struct_id: 0,
+                slot: 1,
+            })),
+            Instruction::V_cpu__cpu__ArrayGet(cpu::ArrayGet(Type::array(Type::Struct(1)))),
+        ] {
+            module.code[0] = inst;
+            assert!(module_from_bytes(&module_to_bytes(&module)?).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_corrupt_symbols_and_types() -> eyre::Result<()> {
+        let mut module = compile_program(include_str!("../tests/measure_zero.sst"))?;
+        module.symbols[0].address = u32::MAX;
+        assert!(module_from_bytes(&module_to_bytes(&module)?).is_err());
+        let mut truncated = u32::MAX.to_le_bytes().to_vec();
+        truncated.extend_from_slice(b"short");
+        assert!(read_string(&mut truncated.as_slice()).is_err());
+        let invalid_utf8 = [1, 0, 0, 0, 0xff];
+        assert!(read_string(&mut invalid_utf8.as_slice()).is_err());
+        let mut nested = 203u16.to_le_bytes().to_vec(); // ArrayGet
+        nested.extend([0x0c; Type::MAX_ARRAY_DEPTH + 1]);
+        Type::U64.write_bytes(&mut nested)?;
+        assert!(read_instruction(&mut nested.as_slice(), PPVM_BYTECODE_VERSION).is_err());
+        Ok(())
     }
 
     #[test]

@@ -120,20 +120,15 @@ pub fn parse(file: &str, format: Format) -> Result<()> {
         }
         Format::Pretty => {
             println!("Module:");
-            let headers: Vec<_> = parsed.header.into_iter().collect();
+            let headers = parsed.header.0;
             println!("  Headers: {}", headers.len());
             for (i, header) in headers.iter().enumerate() {
-                println!("    [{}] {:?}", i, header);
+                println!("    [{i}] {}", header.to_source()?);
             }
-            println!("  Functions: {}", parsed.functions.len());
-            for (i, func) in parsed.functions.iter().enumerate() {
-                println!(
-                    "    [{}] {}({} params, {} body items)",
-                    i,
-                    func.name,
-                    func.params.len(),
-                    func.body.len()
-                );
+            println!("  Instructions: {}", parsed.code.len());
+            println!("  Symbols: {}", parsed.symbols.len());
+            for symbol in &parsed.symbols {
+                println!("    @{}: {}", symbol.name, symbol.address);
             }
         }
     }

@@ -8,6 +8,7 @@
 //! tableau. Probabilities are assumed valid; coefficients may be complex.
 
 use num::One;
+use ppvm_traits_2::gates::two_qubit_pauli_error_at;
 use ppvm_traits_2::{
     Depolarizing, Depolarizing2, PauliBits, PauliError, TwoQubitPauliError, loss::LossInfo,
 };
@@ -58,15 +59,13 @@ where
     #[inline(always)]
     fn two_qubit_pauli_error(&mut self, a: usize, b: usize, p: [S::Coeff; 15]) {
         self.check_pair(a, b);
-        // Probabilities use I, X, Y, Z order; packed codes use I, X, Z, Y.
-        const CODE: [usize; 4] = [0, 1, 3, 2];
         let anti = |u: usize, v: usize| ((u & 1) & (v >> 1)) ^ ((u >> 1) & (v & 1)) != 0;
         // Indexed by 4 * code_a + code_b.
         let factors: [S::Coeff; 16] = std::array::from_fn(|pair| {
             let mut factor = S::Coeff::one();
             for (i, probability) in p.iter().enumerate() {
-                let error = i + 1;
-                if anti(pair / 4, CODE[error / 4]) != anti(pair % 4, CODE[error % 4]) {
+                let [ea, eb] = two_qubit_pauli_error_at(i).map(|p| p.packed_code() as usize);
+                if anti(pair / 4, ea) != anti(pair % 4, eb) {
                     factor = factor - (probability.clone() + probability.clone());
                 }
             }

@@ -5,7 +5,23 @@
 //! owned by the state: trajectory backends draw from it, deterministic ones
 //! ignore it, and the caller owns seeding and stream sharing.
 
-use crate::arithmetic::Coefficient;
+use crate::{Pauli, arithmetic::Coefficient};
+
+const CHANNEL_ORDER: [Pauli; 4] = [Pauli::I, Pauli::X, Pauli::Y, Pauli::Z];
+
+/// Error associated with probability slot `k` in [`PauliError`] (X, Y, Z).
+pub const fn pauli_error_at(k: usize) -> Pauli {
+    assert!(k < 3, "single-qubit error index out of range");
+    CHANNEL_ORDER[k + 1]
+}
+
+/// Error associated with probability slot `k` in [`TwoQubitPauliError`].
+/// The second site varies fastest and the identity pair is omitted.
+pub const fn two_qubit_pauli_error_at(k: usize) -> [Pauli; 2] {
+    assert!(k < 15, "two-qubit error index out of range");
+    let pair = k + 1;
+    [CHANNEL_ORDER[pair / 4], CHANNEL_ORDER[pair % 4]]
+}
 
 /// A unital single-qubit Pauli error channel `P ↦ λ_P·P`.
 pub trait PauliError<C: Coefficient> {

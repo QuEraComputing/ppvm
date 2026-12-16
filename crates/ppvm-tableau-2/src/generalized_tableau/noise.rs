@@ -6,7 +6,8 @@
 
 use rand::RngExt;
 
-use ppvm_traits_2::{Clifford, Depolarizing, Depolarizing2, PauliError, TwoQubitPauliError};
+use ppvm_traits_2::gates::{pauli_error_at, two_qubit_pauli_error_at};
+use ppvm_traits_2::{Clifford, Depolarizing, Depolarizing2, Pauli, PauliError, TwoQubitPauliError};
 
 use super::GeneralizedTableau;
 use crate::VirtualState;
@@ -51,14 +52,19 @@ impl<V: VirtualState> GeneralizedTableau<V> {
         i.saturating_add(skip)
     }
 
-    /// Apply Pauli `k` (0 = I, 1 = X, 2 = Y, 3 = Z) to `q`.
-    fn pauli(&mut self, q: usize, k: usize) {
-        match k {
-            0 => {}
-            1 => self.x(q),
-            2 => self.y(q),
-            _ => self.z(q),
+    fn pauli(&mut self, q: usize, pauli: Pauli) {
+        match pauli {
+            Pauli::I => {}
+            Pauli::X => self.x(q),
+            Pauli::Y => self.y(q),
+            Pauli::Z => self.z(q),
         }
+    }
+
+    fn apply_pair_error(&mut self, a: usize, b: usize, k: usize) {
+        let [first, second] = two_qubit_pauli_error_at(k);
+        self.pauli(a, first);
+        self.pauli(b, second);
     }
 }
 
@@ -67,7 +73,7 @@ impl<V: VirtualState> GeneralizedTableau<V> {
 impl<V: VirtualState> PauliError<f64> for GeneralizedTableau<V> {
     fn pauli_error(&mut self, q: usize, p: [f64; 3]) {
         if let Some(k) = self.draw(&p) {
-            self.pauli(q, k + 1);
+            self.pauli(q, pauli_error_at(k));
         }
     }
 
@@ -76,7 +82,7 @@ impl<V: VirtualState> PauliError<f64> for GeneralizedTableau<V> {
         let mut i = self.next_error(0, total);
         while i < targets.len() {
             let k = self.draw_given_event(&p, total);
-            self.pauli(targets[i], k + 1);
+            self.pauli(targets[i], pauli_error_at(k));
             i = self.next_error(i + 1, total);
         }
     }
@@ -99,8 +105,7 @@ impl<V: VirtualState> PauliError<f64> for GeneralizedTableau<V> {
 impl<V: VirtualState> TwoQubitPauliError<f64> for GeneralizedTableau<V> {
     fn two_qubit_pauli_error(&mut self, a: usize, b: usize, p: [f64; 15]) {
         if let Some(k) = self.draw(&p) {
-            self.pauli(a, (k + 1) / 4);
-            self.pauli(b, (k + 1) % 4);
+            self.apply_pair_error(a, b, k);
         }
     }
 
@@ -111,8 +116,7 @@ impl<V: VirtualState> TwoQubitPauliError<f64> for GeneralizedTableau<V> {
         while i < pairs.len() {
             let k = self.draw_given_event(&p, total);
             let (a, b) = pairs[i];
-            self.pauli(a, (k + 1) / 4);
-            self.pauli(b, (k + 1) % 4);
+            self.apply_pair_error(a, b, k);
             i = self.next_error(i + 1, total);
         }
     }

@@ -38,6 +38,12 @@ impl Pauli {
         }
     }
 
+    /// Packed code used by [`crate::PauliBits::pauli_code`].
+    pub const fn packed_code(self) -> u8 {
+        let [x, z] = self.xz_bits();
+        (x as u8) | ((z as u8) << 1)
+    }
+
     /// Uppercase letter used in Pauli words.
     pub const fn as_char(self) -> char {
         match self {

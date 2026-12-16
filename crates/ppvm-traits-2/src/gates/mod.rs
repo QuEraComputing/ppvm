@@ -13,7 +13,7 @@ pub use apply_gate_rule::ApplyGateRule;
 pub use channel::{
     AmplitudeDamping, AsymmetricLossChannel, CorrelatedLossChannel, Depolarizing, Depolarizing2,
     LeakageChannel, LossChannel, PauliError, ResetLeakageChannel, ResetLossChannel,
-    TwoQubitPauliError,
+    TwoQubitPauliError, pauli_error_at, two_qubit_pauli_error_at,
 };
 pub use clifford::{Clifford, CliffordBatch};
 pub use measure::{Measure, Projection, Reset, ResetState};

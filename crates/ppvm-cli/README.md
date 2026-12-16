@@ -6,7 +6,7 @@ bytecode).
 
 ## Install
 
-From this crate directory:
+From the repository root, install the CLI with
 
 ```sh
 cargo install --path crates/ppvm-cli
@@ -15,8 +15,7 @@ cargo install --path crates/ppvm-cli
 This builds the release binary and copies it to `~/.cargo/bin/ppvm`. As long as
 `~/.cargo/bin` is on your `PATH`, you can then invoke `ppvm` from anywhere.
 
-During development you can skip the install and use `cargo run` instead — just
-put CLI arguments after `--`:
+During development, run the following from `crates/ppvm-cli`.
 
 ```sh
 cargo run -p ppvm-cli -- run examples/ghz.sst
@@ -87,7 +86,11 @@ $ ppvm run examples/ghz.sst --shots 1000 --threads 8 -o results.txt
 Results written to results.txt
 ```
 
-## Dump
+## Parse and dump
+
+Use `ppvm parse examples/ghz.sst` to inspect SST v2 directives, the instruction
+count and symbol addresses. See the [SST migration guide](../ppvm-vihaco/README.md#sst-migration)
+for converting v1 source and reading older bytecode. New dumps use PPVM bytecode v5.
 
 `dump` compiles a `.sst` program to `.ssb` bytecode. With no `-o`, it writes
 next to the input (`ghz.sst` → `ghz.ssb`):
@@ -118,43 +121,45 @@ for a command (type the letter and press Enter; a bare Enter steps):
 - `q` — quit
 
 By default it pauses at `breakpoint` instructions in the program. Add one
-wherever you want execution to stop:
+wherever you want execution to stop. Save this example as `program.sst`.
 
-```
-fn @main() {
-    cpu::cpu.const u64, 0
-    circuit::circuit.h
+```text
+sst v2
 
-    // execution pauses here
-    cpu::cpu.breakpoint
-
-    cpu::cpu.const u64, 0
-    circuit::circuit.measure
-    cpu::cpu.ret 0
-}
+.section ppvm
+.header
+    circuit.n_qubits 1
+    .file "program.sst"
+    .func @main(), locals 0
+    .entry @main
+.text
+@main:
+    debugger::debug::breakpoint
+    execution::program::const_u64 0
+    circuit::circuit::measure
+    execution::program::ret 0
 ```
 
 ```sh
 $ printf 's\nc\n' | ppvm debug program.sst
 -- breakpoint hit --
-pc=3  next: const.u64 0
+pc=1  next: V_execution__program__ConstU64(ConstU64(0))
 measurements:
-> s step | c continue | q quit: pc=4  next: Measure
+> s step | c continue | q quit: pc=2  next: V_circuit__circuit__Measure(Measure)
 measurements:
 > s step | c continue | q quit: Program finished.
 Measurements: 0
 ```
 
-The `next:` display shows the runtime instruction formatter (for example,
-`const.u64`); `.sst` source files must use the qualified v0.4 spelling shown
-above.
+The debugger displays Rust instruction names after `next:`. Write the
+qualified SST instructions shown in the source example in your program.
 
 To step through a program that has no breakpoints, pass `-b`/`--break-at-start`
 to pause before the very first instruction:
 
 ```sh
 $ ppvm debug examples/ghz.sst -b
-pc=0  next: const.u64 0
+pc=0  next: V_execution__program__ConstU64(ConstU64(0))
 measurements:
 > s step | c continue | q quit:
 ```

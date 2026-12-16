@@ -15,12 +15,7 @@ use crate::{
 fn write_row(f: &mut Formatter<'_>, row: RowRef<'_>, n: usize) -> Result {
     write!(f, "{}", if row.negative { '-' } else { '+' })?;
     for q in 0..n {
-        let c = match (row.x_bit(q), row.z_bit(q)) {
-            (false, false) => 'I',
-            (true, false) => 'X',
-            (true, true) => 'Y',
-            (false, true) => 'Z',
-        };
+        let c = ppvm_traits_2::Pauli::from_xz_bits(row.x_bit(q), row.z_bit(q));
         write!(f, "{c}")?;
     }
     Ok(())

@@ -162,13 +162,7 @@ impl<A: PauliStorage, H> Word for LossyPauliWord<A, H> {
         if self.lbits[idx] {
             return LossySite::Lost;
         }
-        let pauli = match (self.xbits[idx], self.zbits[idx]) {
-            (false, false) => Pauli::I,
-            (true, false) => Pauli::X,
-            (false, true) => Pauli::Z,
-            (true, true) => Pauli::Y,
-        };
-        LossySite::Present(pauli)
+        LossySite::Present(Pauli::from_xz_bits(self.xbits[idx], self.zbits[idx]))
     }
 
     /// Number of non-identity factors.
@@ -239,10 +233,7 @@ impl<A: PauliStorage, H> fmt::Display for LossyPauliWord<A, H> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for i in 0..self.nqubits {
             let c = match self.get(i) {
-                LossySite::Present(Pauli::I) => 'I',
-                LossySite::Present(Pauli::X) => 'X',
-                LossySite::Present(Pauli::Y) => 'Y',
-                LossySite::Present(Pauli::Z) => 'Z',
+                LossySite::Present(p) => p.as_char(),
                 LossySite::Lost => 'L',
             };
             f.write_str(c.encode_utf8(&mut [0u8; 1]))?;
@@ -280,26 +271,25 @@ impl<A: PauliStorage, H> From<&str> for LossyPauliWord<A, H> {
         let mut zbits = BitArray::<A>::ZERO;
         let mut lbits = BitArray::<A>::ZERO;
 
-        let symbols = value.chars().filter(|&ch| ch != '_').collect::<Vec<char>>();
-        let nqubits = symbols.len();
-        if nqubits > xbits.len() {
-            panic!(
-                "nqubits {nqubits} exceeds the {}-bit backing storage",
-                xbits.len(),
-            );
-        }
-        for (i, ch) in symbols.iter().enumerate() {
-            match ch {
-                'I' => {}
-                'X' => xbits.set(i, true),
-                'Z' => zbits.set(i, true),
-                'Y' => {
-                    xbits.set(i, true);
-                    zbits.set(i, true);
-                }
-                'L' => lbits.set(i, true),
-                other => panic!("invalid lossy Pauli character: {other}"),
+        let mut nqubits = 0;
+        for ch in value.chars().filter(|&ch| ch != '_') {
+            if nqubits == xbits.len() {
+                panic!(
+                    "nqubits {} exceeds the {}-bit backing storage",
+                    value.chars().filter(|&ch| ch != '_').count(),
+                    xbits.len()
+                );
             }
+            if ch == 'L' {
+                lbits.set(nqubits, true);
+            } else {
+                let [x, z] = Pauli::try_from(ch)
+                    .unwrap_or_else(|other| panic!("invalid lossy Pauli character: {other}"))
+                    .xz_bits();
+                xbits.set(nqubits, x);
+                zbits.set(nqubits, z);
+            }
+            nqubits += 1;
         }
         Self::from_planes(xbits, zbits, lbits, nqubits)
     }

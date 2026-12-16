@@ -199,15 +199,13 @@ where
             let t = key.pauli_code(target);
             let (xc, zc) = (c & 1 != 0, c & 2 != 0);
             let (xt, zt) = (t & 1 != 0, t & 2 != 0);
-            // Use the kernel for the sign. Direct toggles avoid reconstructing
-            // the mask from the output bits on this hot path.
-            let (_, flip) = heisenberg::cnot([xc, zc, xt, zt]);
+            let ([dzc, dxt], flip) = heisenberg::cnot_toggles([xc, zc, xt, zt]);
             if flip {
                 coeff.mul_sign_assign(-1);
             }
             Some(
                 key.clone()
-                    .into_toggled_bits2(control, [false, zt], target, [xc, false]),
+                    .into_toggled_bits2(control, [false, dzc], target, [dxt, false]),
             )
         });
     }

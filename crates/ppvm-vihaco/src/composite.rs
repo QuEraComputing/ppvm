@@ -13,6 +13,8 @@ use vihaco::{
 use vihaco_stdlib::debugger::Debugger;
 use vihaco_stdlib::debugger::{DebuggerState, HasBreakpointInstruction, dialect::debug};
 
+pub(crate) mod opcodes;
+
 // Device configuration lives in `device_info` (shipped with the circuit
 // component so it compiles without the composite). Re-exported here so the
 // existing `crate::composite::{…}` paths keep resolving.
@@ -41,6 +43,26 @@ pub struct PPVM {
 
 type Execution = ExecutionState<DebuggerState>;
 type Instruction = <PPVM as HasInstructionSet>::Runtime;
+
+/// Show a resolved instruction's route, mnemonic and runtime operands in the debugger.
+/// Operands include resolved addresses and raw stack words, so this is not SST source.
+pub fn format_instruction(inst: &Instruction) -> String {
+    use std::fmt::Write;
+    use vihaco::runtime::InspectInstruction;
+
+    inst.inspect(|view| {
+        let path = view.device_path.join("::");
+        let Some(operands) = view.operands else {
+            return format!("{path}::{}::{:?}", view.dialect, view.leaf);
+        };
+        let mut text = format!("{path}::{}::{}", view.dialect, view.mnemonic);
+        for (index, operand) in operands.iter().enumerate() {
+            text.push_str(if index == 0 { " " } else { ", " });
+            write!(text, "{:?}", operand.debug).expect("writing to a string");
+        }
+        text
+    })
+}
 
 /// A lowered PPVM program; `extra` carries the header's device configuration.
 pub type PPVMModule = LocalModule<Instruction, Value, Type, PPVMDeviceInfo>;
@@ -71,7 +93,7 @@ impl Step<field!(PPVM::debugger), debug::Breakpoint, Program> for PPVM {
 
 impl HasBreakpointInstruction for Instruction {
     fn new_breakpoint() -> Self {
-        Self::V_debugger__debug__Breakpoint(debug::Breakpoint)
+        PPVM::instruction_at::<field!(PPVM::debugger)>().build(debug::Breakpoint)
     }
 }
 

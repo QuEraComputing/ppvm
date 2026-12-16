@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use eyre::{Result, WrapErr};
-use ppvm_vihaco::composite::{PPVM, PPVMModule};
+use ppvm_vihaco::composite::{PPVM, PPVMModule, format_instruction};
 use ppvm_vihaco::measurements::MeasurementResult;
 use ppvm_vihaco::shots::ShotRecord;
 use std::io::{BufRead, Write};
@@ -242,7 +242,7 @@ fn debug_loop(
 fn print_location(machine: &PPVM, module: &PPVMModule, output: &mut impl Write) -> Result<()> {
     let pc = machine.pc();
     match module.code.get(pc as usize) {
-        Some(inst) => writeln!(output, "pc={pc}  next: {inst:?}")?,
+        Some(inst) => writeln!(output, "pc={pc}  next: {}", format_instruction(inst))?,
         None => writeln!(output, "pc={pc}  (end of code)")?,
     }
     writeln!(
@@ -518,7 +518,7 @@ mod tests {
         // PROGRAM is const_u64 0 / measure / ret = 3 steps.
         let out = run_debug(PROGRAM, "ppvm_cli_debug_step.sst", true, "s\ns\ns\n");
         assert!(
-            out.contains("pc=1  next: V_circuit__circuit__Measure"),
+            out.contains("pc=1  next: circuit::circuit::measure"),
             "should display the gate: {out}"
         );
         assert!(out.contains("Program finished."), "{out}");
@@ -552,7 +552,7 @@ mod tests {
             "s\ns\ns\n",
         );
         assert!(out.contains("-- breakpoint hit --"), "{out}");
-        assert!(out.contains("next: V_circuit__circuit__Measure"), "{out}");
+        assert!(out.contains("next: circuit::circuit::measure"), "{out}");
         assert!(out.contains("Program finished."), "{out}");
         assert!(out.contains("Measurements: 0"), "{out}");
     }

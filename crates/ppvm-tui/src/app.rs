@@ -8,7 +8,7 @@
 //! touches a terminal or runs a loop.
 
 use eyre::{Result, eyre};
-use ppvm_vihaco::composite::{PPVM, PPVMDeviceInfo};
+use ppvm_vihaco::composite::{PPVM, PPVMDeviceInfo, format_instruction};
 use ppvm_vihaco::measurements::MeasurementResult;
 use ppvm_vihaco::{PPVMModule, compile_program, load_module_file};
 use ratatui::Frame;
@@ -170,7 +170,8 @@ impl AppState {
         };
         self.program.clear();
         for (i, inst) in module.code.iter().enumerate() {
-            self.program.push(format!("{i:04}: {inst:?}"));
+            self.program
+                .push(format!("{i:04}: {}", format_instruction(inst)));
         }
         self.machine = Some(m);
         self.module = Some(module);
@@ -618,7 +619,8 @@ pub(crate) mod tests {
         assert!(app.paused());
         let (title, view) = app.active_listing();
         assert_eq!(title, "Program");
-        assert!(!view.lines().is_empty());
+        assert_eq!(view.lines()[0], "0000: debugger::debug::breakpoint");
+        assert_eq!(view.lines()[1], "0001: execution::program::const_u64 0");
         assert_eq!(view.cursor(), Some(0), "cursor starts at pc 0");
     }
 

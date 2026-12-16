@@ -143,23 +143,24 @@ sst v2
 ```sh
 $ printf 's\nc\n' | ppvm debug program.sst
 -- breakpoint hit --
-pc=1  next: V_execution__program__ConstU64(ConstU64(0))
+pc=1  next: execution::program::const_u64 0
 measurements:
-> s step | c continue | q quit: pc=2  next: V_circuit__circuit__Measure(Measure)
+> s step | c continue | q quit: pc=2  next: circuit::circuit::measure
 measurements:
 > s step | c continue | q quit: Program finished.
 Measurements: 0
 ```
 
-The debugger displays Rust instruction names after `next:`. Write the
-qualified SST instructions shown in the source example in your program.
+The debugger and TUI show the device, dialect and instruction name.
+Operands are runtime values, so a symbolic branch shows its resolved
+address and a string literal shows its table index.
 
 To step through a program that has no breakpoints, pass `-b`/`--break-at-start`
 to pause before the very first instruction:
 
 ```sh
 $ ppvm debug examples/ghz.sst -b
-pc=0  next: V_execution__program__ConstU64(ConstU64(0))
+pc=0  next: execution::program::const_u64 0
 measurements:
 > s step | c continue | q quit:
 ```

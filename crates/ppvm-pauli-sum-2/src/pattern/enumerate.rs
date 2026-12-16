@@ -6,13 +6,14 @@ use std::marker::PhantomData;
 use ppvm_pauli_word_2::{PauliStorage, PauliWord};
 use ppvm_traits_2::{Pauli, PauliBits};
 
-use super::data::{Decorated, PauliPattern, SiteSet};
+use super::data::{Decorated, PauliPattern};
+use crate::SiteSet;
 
 impl PauliPattern {
     /// Enumerate matching words at a fixed width.
     ///
-    /// As in the original implementation, any star is rejected with a panic:
-    /// a finite word width does not implicitly bind an unbounded pattern.
+    /// Any star is rejected with a panic because a finite word width does not
+    /// implicitly bind an unbounded pattern.
     /// Overlapping positions or patterns exceeding the width also panic.
     /// Enumeration is lazy, but the number of words can grow exponentially.
     /// Words are not lossy, so `L` is never produced: an `L`-only atom yields

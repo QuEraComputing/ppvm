@@ -3,9 +3,10 @@
 
 use std::fmt;
 use std::iter::Peekable;
-use std::str::Chars;
+use std::str::{Chars, FromStr};
 
-use super::data::{Decorated, PauliPattern, SiteSet};
+use super::data::{Decorated, PauliPattern};
+use crate::SiteSet;
 
 /// A typed Pauli-pattern parse failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +54,7 @@ impl PauliPattern {
     ///
     /// ```
     /// use ppvm_pauli_sum_2::{PauliPattern, PauliSum};
-    /// let pattern = PauliPattern::parse("Z?*").unwrap();
+    /// let pattern = "Z?*".parse::<PauliPattern>().unwrap();
     /// let mut sum = PauliSum::<f64>::new(2);
     /// sum += ("IZ", 0.5);
     /// assert_eq!(sum.trace(&pattern), 0.5);
@@ -64,7 +65,7 @@ impl PauliPattern {
         while chars.peek().is_some() {
             let mut op = parse_atom(&mut chars)?;
             if chars.next_if_eq(&'?').is_some() {
-                op = op.union(SiteSet::I);
+                op = op | SiteSet::I;
             }
             match chars.peek().copied() {
                 Some('*') => {
@@ -82,6 +83,14 @@ impl PauliPattern {
             }
         }
         Ok(Self::from_decorations(patterns))
+    }
+}
+
+impl FromStr for PauliPattern {
+    type Err = PatternParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        Self::parse(input)
     }
 }
 
@@ -113,7 +122,7 @@ fn parse_alternation(chars: &mut Peekable<Chars<'_>>) -> Result<SiteSet, Pattern
             Some(']') if set.0 == 0 => return Err(PatternParseError::EmptyAlternation),
             Some(']') => return Ok(set),
             Some(ch) => {
-                set = set.union(letter_set(ch).ok_or(PatternParseError::InvalidAlternation)?);
+                set = set | letter_set(ch).ok_or(PatternParseError::InvalidAlternation)?;
             }
             None => return Err(PatternParseError::UnclosedAlternation),
         }

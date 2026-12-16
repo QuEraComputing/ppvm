@@ -25,12 +25,11 @@ fn grammar_matching_and_display() {
         assert!(!p.matches(&PauliWord::<u64>::from(no)), "{text} / {no}");
         assert_eq!(PauliPattern::parse(p.to_string()).unwrap(), p);
     }
-    assert_eq!(PauliPattern::from("Z?*"), PauliPattern::zero_state());
+    assert_eq!("Z?*".parse(), Ok(PauliPattern::zero_state()));
     assert!(
         PauliPattern::new([SiteSet::X], SiteSet::I | SiteSet::Z)
             .matches(&PauliWord::<u64>::from("XIZ"))
     );
-    assert_eq!(SiteSet::NON_IDENTITY.iter().count(), 3);
 }
 
 #[test]
@@ -48,7 +47,7 @@ fn parser_reports_malformed_input() {
             PatternParseError::InvalidCount,
         ),
     ] {
-        assert_eq!(PauliPattern::parse(text), Err(error), "{text}");
+        assert_eq!(text.parse::<PauliPattern>(), Err(error), "{text}");
     }
 }
 
@@ -159,12 +158,11 @@ fn parsed_readout_matches_fixed_readout_and_excludes_loss() {
 
 #[test]
 fn constructors_preserve_live_only_sets_and_wildcards() {
-    let live = SiteSet::I | SiteSet::X | SiteSet::Y | SiteSet::Z;
     let mut sum = LossyPauliSum::<f64>::new(1);
     for (word, coeff) in [("I", 1.0), ("X", 2.0), ("Y", 4.0), ("Z", 8.0), ("L", 16.0)] {
         sum += (word, coeff);
     }
-    for set in [live, SiteSet::ANY] {
+    for set in [SiteSet::LIVE, SiteSet::ANY] {
         let expected = sum.trace(&Pattern::from(vec![set]));
         for pattern in [
             PauliPattern::new([set], SiteSet::I),

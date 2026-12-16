@@ -1,10 +1,32 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use ppvm_pauli_kernels::heisenberg;
 use ppvm_phased_pauli_word_2::Phased;
 use ppvm_traits_2::{Clifford, CliffordBatch, Coefficient, PauliBits, Phase, loss::LossInfo};
 
 use crate::{RekeyBijective, SignFlipByKey, Sum};
+
+/// Convert the kernel output to the XOR mask used by packed keys.
+#[inline(always)]
+fn single_gate<K: PauliBits + LossInfo + Clone, C: Coefficient>(
+    key: &K,
+    coeff: &mut C,
+    qubit: usize,
+    rule: impl FnOnce(bool, bool) -> ([bool; 2], bool),
+) -> Option<K> {
+    if key.is_lost(qubit) {
+        return None;
+    }
+    let code = key.pauli_code(qubit);
+    let (x, z) = (code & 1 != 0, code & 2 != 0);
+    let ([new_x, new_z], flip) = rule(x, z);
+    let new_key = key.toggled_bits(qubit, x ^ new_x, z ^ new_z);
+    if flip {
+        coeff.mul_sign_assign(-1);
+    }
+    Some(new_key)
+}
 
 /// Whether a gate on `qubit` can change `key`: every Clifford fixes `I` and lost sites.
 fn active<K: PauliBits + LossInfo>(key: &K, qubit: usize) -> bool {
@@ -135,37 +157,15 @@ where
     #[inline(always)]
     fn h(&mut self, qubit: usize) {
         self.check_qubit(qubit);
-        self.storage.rekey_bijective_partial(|key, coeff| {
-            if key.is_lost(qubit) {
-                return None;
-            }
-            let code = key.pauli_code(qubit);
-            let x = code & 1 != 0;
-            let z = code & 2 != 0;
-            let new_key = key.toggled_bits(qubit, x ^ z, x ^ z);
-            if x & z {
-                coeff.mul_sign_assign(-1);
-            }
-            Some(new_key)
-        });
+        self.storage
+            .rekey_bijective_partial(|key, coeff| single_gate(key, coeff, qubit, heisenberg::h));
     }
 
     #[inline(always)]
     fn s(&mut self, qubit: usize) {
         self.check_qubit(qubit);
-        self.storage.rekey_bijective(|key, coeff| {
-            if key.is_lost(qubit) {
-                return None;
-            }
-            let code = key.pauli_code(qubit);
-            let x = code & 1 != 0;
-            let z = code & 2 != 0;
-            let new_key = key.toggled_bits(qubit, false, x);
-            if x & !z {
-                coeff.mul_sign_assign(-1);
-            }
-            Some(new_key)
-        });
+        self.storage
+            .rekey_bijective(|key, coeff| single_gate(key, coeff, qubit, heisenberg::s));
     }
 
     fn s_dag(&mut self, qubit: usize) {
@@ -197,12 +197,14 @@ where
             }
             let c = key.pauli_code(control);
             let t = key.pauli_code(target);
-            let xc = c & 1 != 0;
-            let zt = t & 2 != 0;
-            if xc & zt & ((t & 1 != 0) == (c & 2 != 0)) {
+            let (xc, zc) = (c & 1 != 0, c & 2 != 0);
+            let (xt, zt) = (t & 1 != 0, t & 2 != 0);
+            // Use the kernel for the sign. Direct toggles avoid reconstructing
+            // the mask from the output bits on this hot path.
+            let (_, flip) = heisenberg::cnot([xc, zc, xt, zt]);
+            if flip {
                 coeff.mul_sign_assign(-1);
             }
-            // CNOT toggles target X by control X, and control Z by target Z.
             Some(
                 key.clone()
                     .into_toggled_bits2(control, [false, zt], target, [xc, false]),

@@ -6,7 +6,7 @@
 //!
 //! | rows                                             | primitive                  |
 //! |--------------------------------------------------|----------------------------|
-//! | `clifford/{h,cnot,h_many}`                       | `RekeyBijective`           |
+//! | `clifford/{h,s,cnot,h_many}`                     | `RekeyBijective`           |
 //! | `clifford/{sqrt_x,cz}`                           | `RekeyBijective`, generic `Phased` conjugation |
 //! | `clifford/z`                                     | `SignFlipByKey`            |
 //! | `rotations/{rz,rzz,r}`, `noise/amplitude_damping` | `BranchInPlace`           |
@@ -169,6 +169,7 @@ fn bench_sized(c: &mut Criterion) {
 
         let mut g = group(c, "clifford", s.len());
         bench_mut(&mut g, id("h"), &s, |s| s.h(CENTRE));
+        bench_mut(&mut g, id("s"), &s, |s| s.s(CENTRE));
         bench_mut(&mut g, id("cnot"), &s, |s| s.cnot(CENTRE, CENTRE + 1));
         bench_mut(&mut g, id("h_many"), &s, |s| s.h_many(&layer));
         bench_mut(&mut g, id("z"), &s, |s| s.z(CENTRE));

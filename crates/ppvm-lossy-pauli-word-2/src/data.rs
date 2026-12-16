@@ -129,12 +129,7 @@ impl<A: PauliStorage, H> LossyPauliWord<A, H> {
         match site {
             LossySite::Present(pauli) => {
                 self.clear_loss(qb);
-                let (x, z) = match pauli {
-                    Pauli::I => (false, false),
-                    Pauli::X => (true, false),
-                    Pauli::Z => (false, true),
-                    Pauli::Y => (true, true),
-                };
+                let [x, z] = pauli.xz_bits();
                 self.set_xz_bits(qb, x, z);
             }
             LossySite::Lost => self.set_lost(qb),

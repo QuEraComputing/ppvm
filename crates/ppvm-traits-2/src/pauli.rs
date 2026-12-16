@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// A single-qubit Pauli symbol — the site alphabet of an ordinary packed Pauli
-/// word (`Word<Site = Pauli>`).
+/// word (`Word<Site = Pauli>`). The discriminant is the packed code `x | (z << 1)`.
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pauli {
     /// Identity `I`.
-    I,
+    I = 0b00,
     /// Pauli `X`.
-    X,
-    /// Pauli `Y`.
-    Y,
+    X = 0b01,
     /// Pauli `Z`.
-    Z,
+    Z = 0b10,
+    /// Pauli `Y`.
+    Y = 0b11,
 }
 
 impl Pauli {
@@ -20,28 +21,19 @@ impl Pauli {
     /// `Y = [1, 1]`. Up to phase, multiplying by this Pauli XORs them into a site.
     #[inline]
     pub const fn xz_bits(self) -> [bool; 2] {
-        match self {
-            Pauli::I => [false, false],
-            Pauli::X => [true, false],
-            Pauli::Y => [true, true],
-            Pauli::Z => [false, true],
-        }
+        let code = self.packed_code();
+        [code & 1 != 0, code & 2 != 0]
     }
 
     /// Decode a site's symplectic bits in the same order as [`Self::xz_bits`].
     pub const fn from_xz_bits(x: bool, z: bool) -> Self {
-        match (x, z) {
-            (false, false) => Self::I,
-            (true, false) => Self::X,
-            (false, true) => Self::Z,
-            (true, true) => Self::Y,
-        }
+        const BY_CODE: [Pauli; 4] = [Pauli::I, Pauli::X, Pauli::Z, Pauli::Y];
+        BY_CODE[x as usize | ((z as usize) << 1)]
     }
 
     /// Packed code used by [`crate::PauliBits::pauli_code`].
     pub const fn packed_code(self) -> u8 {
-        let [x, z] = self.xz_bits();
-        (x as u8) | ((z as u8) << 1)
+        self as u8
     }
 
     /// Uppercase letter used in Pauli words.
@@ -79,6 +71,17 @@ impl std::fmt::Display for Pauli {
 #[cfg(test)]
 mod tests {
     use super::Pauli;
+
+    #[test]
+    fn discriminants_match_packed_bits() {
+        for (code, pauli) in [Pauli::I, Pauli::X, Pauli::Z, Pauli::Y]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(pauli.packed_code(), code as u8);
+            assert_eq!(pauli.xz_bits(), [code & 1 != 0, code & 2 != 0]);
+        }
+    }
 
     #[test]
     fn alphabet_round_trips() {

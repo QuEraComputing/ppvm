@@ -12,8 +12,8 @@ Part of [ppvm](https://github.com/QuEraComputing/ppvm), the Programmable Pauli V
 cargo add ppvm-tableau-sum
 ```
 
-- [Documentation](https://queracomputing.github.io/ppvm/)
-- [API reference](https://docs.rs/ppvm-tableau-sum)
+- [Documentation](https://bloqade.quera.com/docs/run/ppvm/)
+- [API reference](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/ppvm_tableau_sum/)
 
 ## License
 

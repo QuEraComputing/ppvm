@@ -54,10 +54,10 @@ print(f"Qubit 0: {r0}, Qubit 1: {r1}")  # always correlated
 
 ## Documentation
 
-Full documentation is available at the [ppvm docs site](https://queracomputing.github.io/ppvm/).
+Explore the [PPVM guides](https://bloqade.quera.com/docs/run/ppvm/) and [Python API reference](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/ppvm/).
 
 ## Examples
 
-- [Trotter simulation](docs/examples/trotter.py) -- Trotterized time evolution of the XZZ Ising chain
-- [Magic State Distillation](docs/examples/msd.py) -- 85-qubit MSD circuit with the generalized stabilizer tableau
+- [Trotter simulation](https://bloqade.quera.com/docs/run/ppvm/trotter/) -- Trotterized time evolution of the XZZ Ising chain
+- [Magic State Distillation](https://bloqade.quera.com/docs/run/ppvm/magic-state-distillation/) -- 85-qubit MSD circuit with the generalized stabilizer tableau
 - [demo/](demo/) -- Benchmarking scripts

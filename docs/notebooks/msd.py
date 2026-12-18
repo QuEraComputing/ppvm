@@ -18,7 +18,7 @@
 # # Magic State Distillation with the Generalized Stabilizer Tableau
 #
 # Here we simulate an 85-qubit MSD circuit (5 code blocks of 17 qubits each) using ppvm's
-# `GeneralizedTableau`. It is loosely based on [the TSIM example](https://bloqade.quera.com/latest/digital/examples/tsim/magic_state_distillation/),
+# `GeneralizedTableau`. It is loosely based on [the TSIM example](https://bloqade.quera.com/docs/run/tsim/magic-state-distillation-with-squin/),
 # but with fewer details.
 
 # %%

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/ppvm_traits/"
 description = "Core traits, the `Config` bundle and the single-qubit Pauli alphabet shared by the ppvm crates."
 
 [dependencies]

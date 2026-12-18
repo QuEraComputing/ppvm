@@ -6,7 +6,7 @@ use crate::config::Config;
 /// The non-Clifford `T` gate and its adjoint.
 ///
 /// `T = diag(1, e^{iπ/4})`. Implemented by the simulator backends; see
-/// the example in [`ppvm_tableau`](https://docs.rs/ppvm-tableau).
+/// the [`ppvm_tableau` API](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/ppvm_tableau/).
 pub trait TGate<T: Config> {
     /// Apply `T` (`diag(1, e^{iπ/4})`) to one qubit.
     fn t(&mut self, addr0: usize);

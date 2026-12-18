@@ -2,7 +2,7 @@
 
 A fast quantum circuit simulator written in Rust, with Python bindings.
 
-[![Docs](https://img.shields.io/badge/docs-6437FF)](https://queracomputing.github.io/ppvm/)
+[![Docs](https://img.shields.io/badge/docs-6437FF)](https://bloqade.quera.com/docs/run/ppvm/)
 [![CI](https://github.com/QuEraComputing/ppvm/actions/workflows/ci.yml/badge.svg)](https://github.com/QuEraComputing/ppvm/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -51,7 +51,8 @@ r0, r1 = tab.measure(0), tab.measure(1)
 print(f"Qubit 0: {r0}, Qubit 1: {r1}")  # always correlated
 ```
 
-See the [documentation](https://queracomputing.github.io/ppvm/) for the Rust API, Stim integration, and symbolic propagation.
+Read about [Stim integration](https://bloqade.quera.com/docs/run/ppvm/stim/) and [symbolic propagation](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/ppvm_sym/),
+or browse the [Python API](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/ppvm/) and [Rust API](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/).
 
 ## Citation
 

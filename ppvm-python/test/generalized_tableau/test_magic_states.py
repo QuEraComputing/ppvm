@@ -1,5 +1,5 @@
 # From tsim example
-# https://bloqade.quera.com/latest/digital/examples/tsim/magic_state_distillation/
+# https://bloqade.quera.com/docs/run/tsim/magic-state-distillation-with-squin/
 
 import time
 

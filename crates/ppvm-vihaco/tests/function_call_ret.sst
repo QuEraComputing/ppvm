@@ -1,76 +1,44 @@
-sst v1
-.section(root):
-    .section(ppvm):
-    .header(ppvm):
-        circuit.n_qubits 2;
-        metadata {
-            strings: ["main", "measure_q1", "function_call_ret.sst", "one", "zero", "done"],
-            functions: [
-                {
-                    name: 0, // main
-                    signature: { params: [], ret: [] },
-                    local_count: 0,
-                    start_address: 0,
-                    end_address: 11,
-                    file: 2,
-                },
-                {
-                    name: 1, // measure_q1
-                    signature: { params: [], ret: [u32] },
-                    local_count: 0,
-                    start_address: 11,
-                    end_address: 16,
-                    file: 2,
-                },
-            ],
-            labels: [
-                { name: 3, address: 6 }, // one
-                { name: 4, address: 9 }, // zero
-                { name: 5, address: 10 }, // done
-            ],
-            constants: [],
-            main_function: 0, // main
-            source_symbols: [],
-            extra: {},
-        };
-    .header(ppvm).
-    .text(ppvm):
-        fn @main() {
-            // Put q0 into |+>.
-            execution::program::const_u64 0
-            circuit::circuit::h
+sst v2
 
-            // Measure q1 via a helper that returns the outcome on top of the stack.
-            execution::program::call 0, @measure_q1
+.section ppvm
+.header
+    circuit.n_qubits 2
+    .file "function_call_ret.sst"
+    .func @main(), locals 0
+    .func @measure_q1() -> u32, locals 0
+    .entry @main
+.text
+@main:
+    ; Put q0 into |+>.
+    execution::program::const_u64 0
+    circuit::circuit::h
 
-            // Stack: [outcome]. Compare to 1 to derive a bool for cond_br.
-            execution::program::const_u32 1
-            cpu::cpu::eq_u32
-            execution::program::cond_br @one, @zero
+    ; Measure q1 via a helper that returns the outcome on top of the stack.
+    execution::program::call 0, @measure_q1
 
-            label @one
-                // outcome was 1: apply X to q0 as a correction.
-                execution::program::const_u64 0
-                circuit::circuit::x
-                execution::program::br @done
+    ; Stack: [outcome]. Compare to 1 to derive a bool for cond_br.
+    execution::program::const_u32 1
+    cpu::cpu::eq_u32
+    execution::program::cond_br @one, @zero
 
-            label @zero
-                execution::program::br @done
+@one:
+    ; outcome was 1: apply X to q0 as a correction.
+    execution::program::const_u64 0
+    circuit::circuit::x
+    execution::program::br @done
 
-            label @done
-                execution::program::ret 0
-        }
+@zero:
+    execution::program::br @done
 
-        fn @measure_q1() -> u32 {
-            execution::program::const_u64 1
-            circuit::circuit::h
+@done:
+    execution::program::ret 0
 
-            execution::program::const_u64 1
-            circuit::circuit::measure
-            // Stack: [outcome]
+@measure_q1:
+    execution::program::const_u64 1
+    circuit::circuit::h
 
-            execution::program::ret 1
-        }
-    .text(ppvm).
-    .section(ppvm).
-.section(root).
+    execution::program::const_u64 1
+    circuit::circuit::measure
+    ; Stack: [outcome]
+
+    execution::program::ret 1

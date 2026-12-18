@@ -124,7 +124,7 @@ impl Circuit {
         })
     }
 
-    /// Same as [`Circuit.tableau`], but seed the tableau RNG deterministically
+    /// Same as [`Self::tableau`], but seed the tableau RNG deterministically
     /// so a shot is reproducible.
     pub fn tableau_with_seed(info: &PPVMDeviceInfo, seed: u64) -> Result<Self> {
         let tab = TableauBuckets::new_with_seed(info.n_qubits, info.coefficient_threshold, seed)?;
@@ -173,7 +173,7 @@ impl TableauCircuit {
         Ok(Self { inner: tab })
     }
 
-    /// Same as [`Circuit.tableau`], but seed the tableau RNG deterministically
+    /// Same as [`Self::new`], but seed the tableau RNG deterministically
     /// so a shot is reproducible.
     pub fn new_with_seed(info: &PPVMDeviceInfo, seed: u64) -> Result<Self> {
         let tab = TableauBuckets::new_with_seed(info.n_qubits, info.coefficient_threshold, seed)?;

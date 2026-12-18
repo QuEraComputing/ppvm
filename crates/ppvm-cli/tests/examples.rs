@@ -6,6 +6,26 @@
 use std::path::Path;
 
 #[test]
+fn pretty_parse_reports_flat_instruction_addresses() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ppvm"))
+        .args(["parse", "../ppvm-vihaco/tests/function_call.sst"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    for expected in [
+        "Headers: 5",
+        ".func @run_circuit() -> u32",
+        "Instructions: 7",
+        "Symbols: 2",
+        "@main: 0",
+        "@run_circuit: 2",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
 fn every_example_compiles_and_runs() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     let mut ran = 0;

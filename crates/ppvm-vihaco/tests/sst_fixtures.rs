@@ -145,9 +145,8 @@ fn batch_runs_ignore_breakpoints() {
 
 #[test]
 fn function_call_jumps_into_callee_body() {
-    // `function_call.sst` has main `call` into `@run_circuit`, which puts q1
-    // in |+>, measures it, and `halt`s. Verifies CallPatch resolves the
-    // symbolic target and op_call actually transfers control there.
+    // Only the helper measures q1, so the record demonstrates that the
+    // symbolic call reached its target.
     let machine = run_file("tests/function_call.sst")
         .unwrap_or_else(|e| panic!("run function_call.sst: {e:?}"));
     let record = machine.measurement_record();
@@ -162,7 +161,7 @@ fn function_call_jumps_into_callee_body() {
 #[test]
 fn function_call_returns() {
     let machine = run_file("tests/function_call_ret.sst")
-        .unwrap_or_else(|e| panic!("run function_call.sst: {e:?}"));
+        .unwrap_or_else(|e| panic!("run function_call_ret.sst: {e:?}"));
     let record = machine.measurement_record();
     assert_eq!(record.len(), 1, "expected exactly one measurement");
     assert_eq!(record[0].len(), 1);
@@ -170,6 +169,42 @@ fn function_call_returns() {
         record[0][0] != MeasurementOutcome::Lost,
         "measurement should not be lost"
     );
+}
+
+#[test]
+fn typed_heap_and_function_references_survive_bytecode() -> eyre::Result<()> {
+    use ppvm_vihaco::bytecode::{module_from_bytes, module_to_bytes};
+    use vihaco::Reset;
+
+    let source = load_module_file("tests/typed_heap.sst")?;
+    let decoded = module_from_bytes(&module_to_bytes(&source)?)?;
+    assert_eq!(decoded.main_function, Some(1));
+    assert_eq!(decoded.functions[1].start_address, 0);
+    assert_eq!(decoded.functions[0].start_address, 11);
+    for module in [&source, &decoded] {
+        let mut machine = PPVM::new(&module.extra, Some(0))?;
+        for _ in 0..2 {
+            machine.run(module)?;
+            let record = machine.measurement_record();
+            assert_eq!(record.len(), 1);
+            assert_eq!(record[0].as_slice(), [MeasurementOutcome::One]);
+            machine.reset();
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn typed_heap_rejects_wrong_element_types_and_invalid_indices() -> eyre::Result<()> {
+    let source = include_str!("typed_heap.sst");
+    for invalid in [
+        source.replace("array_get struct @Gate", "array_get u64"),
+        source.replace("const_u64 0", "const_u64 1"),
+    ] {
+        let module = ppvm_vihaco::compile_program(&invalid)?;
+        assert!(run_module(&module).is_err());
+    }
+    Ok(())
 }
 
 #[test]

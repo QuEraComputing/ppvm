@@ -80,20 +80,11 @@ pub fn sqrt_y_dag<B: Bits>(x: B, z: B) -> ([B; 2], B) {
     ([z, x], x & !z)
 }
 
-/// XOR masks for the control Z and target X bits of [`cnot`], plus the sign flip.
-/// The control X and target Z bits are unchanged.
-#[inline(always)]
-pub fn cnot_toggles<B: Bits>([xc, zc, xt, zt]: [B; 4]) -> ([B; 2], B) {
-    ([zt, xc], xc & zt & !(xt ^ zc))
-}
-
 /// `CX` with control `c` and target `t`: `z_c ^= z_t`, `x_t ^= x_c`.
 /// (`ruleCnot_correct`)
 #[inline(always)]
-pub fn cnot<B: Bits>(bits: [B; 4]) -> ([B; 4], B) {
-    let [xc, zc, xt, zt] = bits;
-    let ([dzc, dxt], flip) = cnot_toggles(bits);
-    ([xc, zc ^ dzc, xt ^ dxt, zt], flip)
+pub fn cnot<B: Bits>([xc, zc, xt, zt]: [B; 4]) -> ([B; 4], B) {
+    ([xc, zc ^ zt, xt ^ xc, zt], xc & zt & !(xt ^ zc))
 }
 
 /// `CZ` on `a`, `b`: `z_a ^= x_b`, `z_b ^= x_a`. (`ruleCz_correct`)

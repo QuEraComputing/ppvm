@@ -24,6 +24,9 @@ pub const fn two_qubit_pauli_error_at(k: usize) -> [Pauli; 2] {
 }
 
 /// A unital single-qubit Pauli error channel `P ↦ λ_P·P`.
+///
+/// Axis-specific batches call `pauli_error_many` directly. If you specialize
+/// `x_error`, override `x_error_many` too. The same applies to Y and Z.
 pub trait PauliError<C: Coefficient> {
     /// Apply a single-qubit Pauli channel with `X`, `Y`, `Z` probabilities.
     fn pauli_error(&mut self, qubit: usize, probabilities: [C; 3]);

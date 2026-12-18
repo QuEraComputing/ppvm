@@ -3,7 +3,9 @@
 
 use ppvm_pauli_kernels::heisenberg;
 use ppvm_phased_pauli_word_2::Phased;
-use ppvm_traits_2::{Clifford, CliffordBatch, Coefficient, PauliBits, Phase, loss::LossInfo};
+use ppvm_traits_2::{
+    Clifford, CliffordBatch, Coefficient, Pauli, PauliBits, Phase, loss::LossInfo,
+};
 
 use crate::{RekeyBijective, SignFlipByKey, Sum};
 
@@ -18,13 +20,13 @@ fn single_gate<K: PauliBits + LossInfo + Clone, C: Coefficient>(
     if key.is_lost(qubit) {
         return None;
     }
-    let code = key.pauli_code(qubit);
-    let (x, z) = (code & 1 != 0, code & 2 != 0);
+    let [x, z] = Pauli::xz_from_code(key.pauli_code(qubit));
     let ([new_x, new_z], flip) = rule(x, z);
     let new_key = key.toggled_bits(qubit, x ^ new_x, z ^ new_z);
     if flip {
         coeff.mul_sign_assign(-1);
     }
+    // Skipping unchanged keys slowed H and S on large sums in benchmarks.
     Some(new_key)
 }
 
@@ -194,18 +196,18 @@ where
             if key.is_lost(control) || key.is_lost(target) {
                 return None;
             }
-            let c = key.pauli_code(control);
-            let t = key.pauli_code(target);
-            let (xc, zc) = (c & 1 != 0, c & 2 != 0);
-            let (xt, zt) = (t & 1 != 0, t & 2 != 0);
-            let ([dzc, dxt], flip) = heisenberg::cnot_toggles([xc, zc, xt, zt]);
+            let [xc, zc] = Pauli::xz_from_code(key.pauli_code(control));
+            let [xt, zt] = Pauli::xz_from_code(key.pauli_code(target));
+            let ([_, new_zc, new_xt, _], flip) = heisenberg::cnot([xc, zc, xt, zt]);
             if flip {
                 coeff.mul_sign_assign(-1);
             }
-            Some(
-                key.clone()
-                    .into_toggled_bits2(control, [false, dzc], target, [dxt, false]),
-            )
+            Some(key.clone().into_toggled_bits2(
+                control,
+                [false, zc ^ new_zc],
+                target,
+                [xt ^ new_xt, false],
+            ))
         });
     }
 

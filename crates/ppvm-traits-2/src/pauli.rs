@@ -17,11 +17,22 @@ pub enum Pauli {
 }
 
 impl Pauli {
+    /// Packed X/Z code in I, X, Z, Y order. Noise channels use I, X, Y, Z order.
+    #[inline]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
     /// Symplectic `[x, z]` bits: `I = [0, 0]`, `X = [1, 0]`, `Z = [0, 1]`,
     /// `Y = [1, 1]`. Up to phase, multiplying by this Pauli XORs them into a site.
     #[inline]
     pub const fn xz_bits(self) -> [bool; 2] {
-        let code = self as u8;
+        Self::xz_from_code(self.code())
+    }
+
+    /// Extract the low X and Z bits of a packed site code.
+    #[inline]
+    pub const fn xz_from_code(code: u8) -> [bool; 2] {
         [code & 1 != 0, code & 2 != 0]
     }
 
@@ -33,7 +44,7 @@ impl Pauli {
 
     /// Uppercase letter used in Pauli words.
     pub const fn as_char(self) -> char {
-        b"IXZY"[self as usize] as char
+        b"IXZY"[self.code() as usize] as char
     }
 }
 
@@ -68,7 +79,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            assert_eq!(pauli as u8, code as u8);
+            assert_eq!(pauli.code(), code as u8);
             assert_eq!(pauli.xz_bits(), [code & 1 != 0, code & 2 != 0]);
         }
     }

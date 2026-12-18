@@ -4,7 +4,9 @@
 //! Helpers shared by the tableau's unit tests.
 
 use ppvm_pauli_kernels::Bits;
-use ppvm_traits_2::Clifford;
+use ppvm_pauli_word_2::PauliWord;
+use ppvm_phased_pauli_word_2::Phased;
+use ppvm_traits_2::{Clifford, PauliBits, Phase};
 
 use super::{InverseTableau, RowRef};
 
@@ -85,17 +87,22 @@ pub(super) fn change_basis(t: &mut InverseTableau, gate: Gate) {
     }
 }
 
-/// A random circuit from a xorshift seed.
-pub(super) fn random_circuit(n: usize, len: usize, mut seed: u64) -> Vec<Gate> {
-    let mut next = move || {
+/// A xorshift stream from `seed`.
+pub(super) fn xorshift(mut seed: u64) -> impl FnMut() -> usize {
+    move || {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         seed as usize
-    };
+    }
+}
+
+/// A random circuit from a xorshift seed.
+pub(super) fn random_circuit(n: usize, len: usize, seed: u64) -> Vec<Gate> {
+    let mut next = xorshift(seed);
     (0..len)
         .map(|_| {
-            if n < 2 || next() % 3 == 0 {
+            if n < 2 || next().is_multiple_of(3) {
                 Gate::One(next() % 10, next() % n)
             } else {
                 let a = next() % n;
@@ -104,4 +111,28 @@ pub(super) fn random_circuit(n: usize, len: usize, mut seed: u64) -> Vec<Gate> {
             }
         })
         .collect()
+}
+
+pub(super) type Reference = Phased<PauliWord<[u64; 4]>>;
+
+/// `C⁻¹ P C` for `C = G_m ⋯ G_1`: propagate `P` through the gates in reverse.
+pub(super) fn heisenberg(word: PauliWord<[u64; 4]>, circuit: &[Gate]) -> Reference {
+    let mut p = Phased::new(word);
+    for &gate in circuit.iter().rev() {
+        apply(&mut p, gate);
+    }
+    p
+}
+
+pub(super) fn assert_row_eq(row: RowRef, expected: &Reference, n: usize) {
+    for j in 0..n {
+        assert_eq!(row.x_bit(j), expected.word().x_bit(j), "x bit {j}");
+        assert_eq!(row.z_bit(j), expected.word().z_bit(j), "z bit {j}");
+    }
+    let negative = match expected.phase() {
+        Phase::Pos1 => false,
+        Phase::Neg1 => true,
+        phase => panic!("non-Hermitian reference phase {phase:?}"),
+    };
+    assert_eq!(row.negative, negative, "sign");
 }

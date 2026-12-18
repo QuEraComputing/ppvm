@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["PPVM"],"trait":["Record"],"type":["PPVMModule"]};
+window.SIDEBAR_ITEMS = {"fn":["format_instruction"],"struct":["PPVM"],"trait":["Record"],"type":["PPVMModule"]};

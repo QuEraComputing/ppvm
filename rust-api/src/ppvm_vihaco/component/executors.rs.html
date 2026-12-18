@@ -124,7 +124,7 @@
 <a href=#124 id=124 data-nosnippet>124</a>        })
 <a href=#125 id=125 data-nosnippet>125</a>    }
 <a href=#126 id=126 data-nosnippet>126</a>
-<a href=#127 id=127 data-nosnippet>127</a>    <span class="doccomment">/// Same as [`Circuit.tableau`], but seed the tableau RNG deterministically
+<a href=#127 id=127 data-nosnippet>127</a>    <span class="doccomment">/// Same as [`Self::tableau`], but seed the tableau RNG deterministically
 <a href=#128 id=128 data-nosnippet>128</a>    /// so a shot is reproducible.
 <a href=#129 id=129 data-nosnippet>129</a>    </span><span class="kw">pub fn </span>tableau_with_seed(info: <span class="kw-2">&amp;</span>PPVMDeviceInfo, seed: u64) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>&gt; {
 <a href=#130 id=130 data-nosnippet>130</a>        <span class="kw">let </span>tab = TableauBuckets::new_with_seed(info.n_qubits, info.coefficient_threshold, seed)<span class="question-mark">?</span>;
@@ -173,7 +173,7 @@
 <a href=#173 id=173 data-nosnippet>173</a>        <span class="prelude-val">Ok</span>(<span class="self">Self </span>{ inner: tab })
 <a href=#174 id=174 data-nosnippet>174</a>    }
 <a href=#175 id=175 data-nosnippet>175</a>
-<a href=#176 id=176 data-nosnippet>176</a>    <span class="doccomment">/// Same as [`Circuit.tableau`], but seed the tableau RNG deterministically
+<a href=#176 id=176 data-nosnippet>176</a>    <span class="doccomment">/// Same as [`Self::new`], but seed the tableau RNG deterministically
 <a href=#177 id=177 data-nosnippet>177</a>    /// so a shot is reproducible.
 <a href=#178 id=178 data-nosnippet>178</a>    </span><span class="kw">pub fn </span>new_with_seed(info: <span class="kw-2">&amp;</span>PPVMDeviceInfo, seed: u64) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>&gt; {
 <a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">let </span>tab = TableauBuckets::new_with_seed(info.n_qubits, info.coefficient_threshold, seed)<span class="question-mark">?</span>;

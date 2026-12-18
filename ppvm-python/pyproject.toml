@@ -24,6 +24,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=2.2.6",
+    "stim>=1.15",
     "typing-extensions>=4.0",
 ]
 

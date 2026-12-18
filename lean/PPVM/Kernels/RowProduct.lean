@@ -16,13 +16,15 @@ The kernel computes two masks per site, `sign` and `imag`, and returns
 
 namespace PPVM.Kernels
 
-/-- The `sign` mask at one site, for `p = (a, b)` and `q = (c, d)`. -/
-def siteSign (a b c d : Bool) : Bool :=
-  (a && b && c && !d) || (a && !b && !c && d) || (!a && b && c && d)
-
-/-- The `imag` mask at one site. -/
+/-- The `imag` mask at one site, for `p = (a, b)` and `q = (c, d)`: the
+symplectic form, true where `p` and `q` anticommute. -/
 def siteImag (a b c d : Bool) : Bool :=
-  (a && !b && d) || (a && !c && d) || (!a && b && c) || (b && c && !d)
+  (a && d) ^^ (b && c)
+
+/-- The `sign` mask at one site: anticommuting sites whose product is `-i`
+(X·Z, Z·Y, Y·X). -/
+def siteSign (a b c d : Bool) : Bool :=
+  siteImag a b c d && (a || d) && !(b ^^ c)
 
 /-- The phase exponent one site contributes. -/
 def siteExp (a b c d : Bool) : Nat := 2 * (siteSign a b c d).toNat + (siteImag a b c d).toNat

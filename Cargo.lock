@@ -2210,6 +2210,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "num",
  "ppvm-lossy-pauli-word-2",
+ "ppvm-pauli-kernels",
  "ppvm-pauli-word-2",
  "ppvm-phased-pauli-word-2",
  "ppvm-tableau-2",

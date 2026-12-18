@@ -159,12 +159,7 @@ impl<A: PauliStorage, H> Word for PauliWord<A, H> {
     #[inline]
     fn get(&self, index: usize) -> Pauli {
         debug_assert!(index < self.nqubits, "index {index} out of bounds");
-        match (self.xbits[index], self.zbits[index]) {
-            (false, false) => Pauli::I,
-            (true, false) => Pauli::X,
-            (false, true) => Pauli::Z,
-            (true, true) => Pauli::Y,
-        }
+        Pauli::from_xz_bits(self.xbits[index], self.zbits[index])
     }
 
     /// Counts non-identity factors by counting set bits in `x | z` in packed chunks.

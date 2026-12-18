@@ -13,6 +13,7 @@ use ppvm_traits_2::{Columnar, KeyColumn, KeyColumnMut, PauliColumn};
 
 use crate::data::PauliWord;
 use crate::hash::structural_hash;
+use crate::storage::{plane_bit, toggle_plane};
 use crate::{HashFinalize, PauliStorage};
 use std::hash::BuildHasher;
 
@@ -23,44 +24,6 @@ pub struct PauliKeyColumn<A: PauliStorage, H = fxhash::FxBuildHasher> {
     zplanes: Vec<A>,
     nqubits: usize,
     _hasher: PhantomData<fn() -> H>,
-}
-
-impl<A, H> PauliKeyColumn<A, H>
-where
-    A: PauliStorage,
-    H: BuildHasher + Default + HashFinalize,
-{
-    /// Flips one selected bit directly, without constructing or hashing a word.
-    #[inline(always)]
-    fn toggle_plane(plane: &mut A, qubit: usize, toggle: bool) {
-        if !toggle {
-            return;
-        }
-        #[cfg(target_endian = "little")]
-        {
-            bytemuck::bytes_of_mut(plane)[qubit >> 3] ^= 1 << (qubit & 7);
-        }
-        #[cfg(target_endian = "big")]
-        {
-            let mut bits = BitArray::new(*plane);
-            let value = bits[qubit];
-            bits.set(qubit, !value);
-            *plane = bits.data;
-        }
-    }
-
-    #[inline(always)]
-    fn plane_bit(plane: &A, qubit: usize) -> bool {
-        #[cfg(target_endian = "little")]
-        {
-            let bytes = bytemuck::bytes_of(plane);
-            bytes[qubit >> 3] & (1 << (qubit & 7)) != 0
-        }
-        #[cfg(target_endian = "big")]
-        {
-            BitArray::<A>::new(*plane)[qubit]
-        }
-    }
 }
 
 impl<A: PauliStorage, H> Default for PauliKeyColumn<A, H> {
@@ -218,12 +181,12 @@ where
 {
     #[inline(always)]
     fn x_bit(&self, row: usize, qubit: usize) -> bool {
-        Self::plane_bit(&self.xplanes[row], qubit)
+        plane_bit(&self.xplanes[row], qubit)
     }
 
     #[inline(always)]
     fn z_bit(&self, row: usize, qubit: usize) -> bool {
-        Self::plane_bit(&self.zplanes[row], qubit)
+        plane_bit(&self.zplanes[row], qubit)
     }
 
     #[inline(always)]
@@ -231,8 +194,8 @@ where
         debug_assert!(qubit < self.nqubits, "qubit {qubit} out of bounds");
         let mut x = self.xplanes[row];
         let mut z = self.zplanes[row];
-        Self::toggle_plane(&mut x, qubit, toggle_x);
-        Self::toggle_plane(&mut z, qubit, toggle_z);
+        toggle_plane(&mut x, qubit, toggle_x);
+        toggle_plane(&mut z, qubit, toggle_z);
         PauliWord::from_planes(BitArray::new(x), BitArray::new(z), self.nqubits)
     }
 
@@ -250,10 +213,10 @@ where
         debug_assert!(j < self.nqubits, "qubit {j} out of bounds");
         let mut x = self.xplanes[row];
         let mut z = self.zplanes[row];
-        Self::toggle_plane(&mut x, i, xi);
-        Self::toggle_plane(&mut z, i, zi);
-        Self::toggle_plane(&mut x, j, xj);
-        Self::toggle_plane(&mut z, j, zj);
+        toggle_plane(&mut x, i, xi);
+        toggle_plane(&mut z, i, zi);
+        toggle_plane(&mut x, j, xj);
+        toggle_plane(&mut z, j, zj);
         PauliWord::from_planes(BitArray::new(x), BitArray::new(z), self.nqubits)
     }
 }

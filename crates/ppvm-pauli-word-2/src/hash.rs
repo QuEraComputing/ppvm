@@ -73,6 +73,14 @@ impl HashFinalize for fxhash::FxBuildHasher {
     }
 }
 
+/// Hash the X/Z planes before combining loss or applying the index transform.
+#[inline]
+pub fn hash_xz<A: PauliStorage, H: HashFinalize + BuildHasher + Default>(x: &A, z: &A) -> u64 {
+    let x_bytes = bytemuck::bytes_of(x);
+    let z_bytes = bytemuck::bytes_of(z);
+    H::word_hash(&[x_bytes, z_bytes], size_of::<A>())
+}
+
 /// Hashes the X/Z planes and applies the map-lookup transform.
 /// Shared by scalar and column storage so equal words receive identical digests.
 #[inline(always)]
@@ -82,10 +90,7 @@ where
     H: BuildHasher + Default + HashFinalize,
 {
     // Qubit count is omitted because each sum uses a common width.
-    let structural = H::word_hash(
-        &[bytemuck::bytes_of(x), bytemuck::bytes_of(z)],
-        std::mem::size_of::<A>(),
-    );
+    let structural = hash_xz::<A, H>(x, z);
     // Direct bucket lookup requires the same transform as hashing a cached digest.
     H::index_hash(structural)
 }

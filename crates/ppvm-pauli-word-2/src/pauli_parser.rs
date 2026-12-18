@@ -23,13 +23,7 @@ impl<A: PauliStorage, H> fmt::Debug for PauliWord<A, H> {
 impl<A: PauliStorage, H> fmt::Display for PauliWord<A, H> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for i in 0..self.nqubits {
-            let c = match self.get(i) {
-                Pauli::I => 'I',
-                Pauli::X => 'X',
-                Pauli::Y => 'Y',
-                Pauli::Z => 'Z',
-            };
-            f.write_str(c.encode_utf8(&mut [0u8; 1]))?;
+            self.get(i).fmt(f)?;
         }
         Ok(())
     }
@@ -47,18 +41,12 @@ where
         let mut xbits = BitArray::<A>::ZERO;
         let mut zbits = BitArray::<A>::ZERO;
         let mut i = 0usize;
-        for ch in value.chars() {
-            match ch {
-                'I' => {}
-                'X' => xbits.set(i, true),
-                'Z' => zbits.set(i, true),
-                'Y' => {
-                    xbits.set(i, true);
-                    zbits.set(i, true);
-                }
-                '_' => continue,
-                other => panic!("invalid Pauli character: {other}"),
-            }
+        for ch in value.chars().filter(|&ch| ch != '_') {
+            let [x, z] = Pauli::try_from(ch)
+                .unwrap_or_else(|other| panic!("invalid Pauli character: {other}"))
+                .xz_bits();
+            xbits.set(i, x);
+            zbits.set(i, z);
             i += 1;
         }
         Self::from_planes(xbits, zbits, i)

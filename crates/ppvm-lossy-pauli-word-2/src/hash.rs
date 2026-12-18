@@ -4,7 +4,7 @@
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::atomic::Ordering;
 
-use ppvm_pauli_word_2::{HashFinalize, PauliStorage};
+use ppvm_pauli_word_2::{HashFinalize, PauliStorage, hash_xz};
 use ppvm_traits_2::Indexable;
 
 use crate::LossyPauliWord;
@@ -18,13 +18,6 @@ where
     let xz_hash = hash_xz::<A, H>(x, z);
     let loss_hash = H::word_hash(&[bytemuck::bytes_of(l)], size_of::<A>());
     combine_hashes::<H>(xz_hash, loss_hash)
-}
-
-#[inline]
-fn hash_xz<A: PauliStorage, H: HashFinalize + BuildHasher + Default>(x: &A, z: &A) -> u64 {
-    let x_bytes = bytemuck::bytes_of(x);
-    let z_bytes = bytemuck::bytes_of(z);
-    H::word_hash(&[x_bytes, z_bytes], size_of::<A>())
 }
 
 /// Combine component hashes identically for individual words and column rows.

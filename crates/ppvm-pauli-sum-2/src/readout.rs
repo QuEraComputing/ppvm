@@ -38,13 +38,7 @@ impl SiteSet {
     }
 
     pub(crate) const fn from_pauli(pauli: ppvm_traits_2::Pauli) -> Self {
-        use ppvm_traits_2::Pauli;
-        Self(match pauli {
-            Pauli::I => 1,
-            Pauli::X => 2,
-            Pauli::Z => 4,
-            Pauli::Y => 8,
-        })
+        Self(1 << pauli.code())
     }
 
     /// Whether the site's packed code (or loss) is in this set; no `Pauli` round-trip.

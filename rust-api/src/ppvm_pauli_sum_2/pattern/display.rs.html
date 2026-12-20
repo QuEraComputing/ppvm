@@ -27,7 +27,7 @@
 <a href=#27 id=27 data-nosnippet>27</a>        <span class="kw">let </span>letters: String = [Pauli::X, Pauli::Z, Pauli::Y]
 <a href=#28 id=28 data-nosnippet>28</a>            .into_iter()
 <a href=#29 id=29 data-nosnippet>29</a>            .filter(|<span class="kw-2">&amp;</span>pauli| set.accepts(pauli))
-<a href=#30 id=30 data-nosnippet>30</a>            .map(letter)
+<a href=#30 id=30 data-nosnippet>30</a>            .map(Pauli::as_char)
 <a href=#31 id=31 data-nosnippet>31</a>            .chain(set.accepts_lost().then_some(<span class="string">'L'</span>))
 <a href=#32 id=32 data-nosnippet>32</a>            .collect();
 <a href=#33 id=33 data-nosnippet>33</a>        <span class="kw">let </span>optional = <span class="kw">if </span>set.accepts(Pauli::I) { <span class="string">"?" </span>} <span class="kw">else </span>{ <span class="string">"" </span>};
@@ -57,13 +57,4 @@
 <a href=#57 id=57 data-nosnippet>57</a>        <span class="prelude-val">Ok</span>(())
 <a href=#58 id=58 data-nosnippet>58</a>    }
 <a href=#59 id=59 data-nosnippet>59</a>}
-<a href=#60 id=60 data-nosnippet>60</a>
-<a href=#61 id=61 data-nosnippet>61</a><span class="kw">fn </span>letter(pauli: Pauli) -&gt; char {
-<a href=#62 id=62 data-nosnippet>62</a>    <span class="kw">match </span>pauli {
-<a href=#63 id=63 data-nosnippet>63</a>        Pauli::I =&gt; <span class="string">'I'</span>,
-<a href=#64 id=64 data-nosnippet>64</a>        Pauli::X =&gt; <span class="string">'X'</span>,
-<a href=#65 id=65 data-nosnippet>65</a>        Pauli::Y =&gt; <span class="string">'Y'</span>,
-<a href=#66 id=66 data-nosnippet>66</a>        Pauli::Z =&gt; <span class="string">'Z'</span>,
-<a href=#67 id=67 data-nosnippet>67</a>    }
-<a href=#68 id=68 data-nosnippet>68</a>}
 </code></pre></div></section></main></body></html>

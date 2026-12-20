@@ -5,9 +5,28 @@
 //! owned by the state: trajectory backends draw from it, deterministic ones
 //! ignore it, and the caller owns seeding and stream sharing.
 
-use crate::arithmetic::Coefficient;
+use crate::{Pauli, arithmetic::Coefficient};
+
+const CHANNEL_ORDER: [Pauli; 4] = [Pauli::I, Pauli::X, Pauli::Y, Pauli::Z];
+
+/// Error associated with probability slot `k` in [`PauliError`] (X, Y, Z).
+pub const fn pauli_error_at(k: usize) -> Pauli {
+    assert!(k < 3, "single-qubit error index out of range");
+    CHANNEL_ORDER[k + 1]
+}
+
+/// Error associated with probability slot `k` in [`TwoQubitPauliError`].
+/// The second site varies fastest and the identity pair is omitted.
+pub const fn two_qubit_pauli_error_at(k: usize) -> [Pauli; 2] {
+    assert!(k < 15, "two-qubit error index out of range");
+    let pair = k + 1;
+    [CHANNEL_ORDER[pair / 4], CHANNEL_ORDER[pair % 4]]
+}
 
 /// A unital single-qubit Pauli error channel `P ↦ λ_P·P`.
+///
+/// Axis-specific batches call `pauli_error_many` directly. If you specialize
+/// `x_error`, override `x_error_many` too. The same applies to Y and Z.
 pub trait PauliError<C: Coefficient> {
     /// Apply a single-qubit Pauli channel with `X`, `Y`, `Z` probabilities.
     fn pauli_error(&mut self, qubit: usize, probabilities: [C; 3]);
@@ -27,7 +46,7 @@ pub trait PauliError<C: Coefficient> {
         self.pauli_error(qubit, [C::zero(), C::zero(), p])
     }
 
-    /// Explicit batched Pauli-error channel.
+    /// Batched Pauli-error channel. The X, Y, and Z batch defaults delegate here.
     fn pauli_error_many(&mut self, targets: &[usize], p: [C; 3]) {
         for &q in targets {
             self.pauli_error(q, p.clone());
@@ -36,23 +55,17 @@ pub trait PauliError<C: Coefficient> {
 
     /// Explicit batched `X_ERROR(p)`.
     fn x_error_many(&mut self, targets: &[usize], p: C) {
-        for &q in targets {
-            self.x_error(q, p.clone());
-        }
+        self.pauli_error_many(targets, [p, C::zero(), C::zero()]);
     }
 
     /// Explicit batched `Y_ERROR(p)`.
     fn y_error_many(&mut self, targets: &[usize], p: C) {
-        for &q in targets {
-            self.y_error(q, p.clone());
-        }
+        self.pauli_error_many(targets, [C::zero(), p, C::zero()]);
     }
 
     /// Explicit batched `Z_ERROR(p)`.
     fn z_error_many(&mut self, targets: &[usize], p: C) {
-        for &q in targets {
-            self.z_error(q, p.clone());
-        }
+        self.pauli_error_many(targets, [C::zero(), C::zero(), p]);
     }
 }
 

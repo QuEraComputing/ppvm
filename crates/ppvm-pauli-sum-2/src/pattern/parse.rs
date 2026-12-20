@@ -104,13 +104,12 @@ fn parse_atom(chars: &mut Peekable<Chars<'_>>) -> Result<SiteSet, PatternParseEr
 }
 
 fn letter_set(ch: char) -> Option<SiteSet> {
-    match ch {
-        'I' => Some(SiteSet::I),
-        'X' => Some(SiteSet::X),
-        'Y' => Some(SiteSet::Y),
-        'Z' => Some(SiteSet::Z),
-        'L' => Some(SiteSet::L),
-        _ => None,
+    if ch == 'L' {
+        Some(SiteSet::L)
+    } else {
+        ppvm_traits_2::Pauli::try_from(ch)
+            .ok()
+            .map(SiteSet::from_pauli)
     }
 }
 

@@ -1,10 +1,34 @@
 // SPDX-FileCopyrightText: 2026 The PPVM Authors
 // SPDX-License-Identifier: Apache-2.0
 
+use ppvm_pauli_kernels::heisenberg;
 use ppvm_phased_pauli_word_2::Phased;
-use ppvm_traits_2::{Clifford, CliffordBatch, Coefficient, PauliBits, Phase, loss::LossInfo};
+use ppvm_traits_2::{
+    Clifford, CliffordBatch, Coefficient, Pauli, PauliBits, Phase, loss::LossInfo,
+};
 
 use crate::{RekeyBijective, SignFlipByKey, Sum};
+
+/// Convert the kernel output to the XOR mask used by packed keys.
+#[inline(always)]
+fn single_gate<K: PauliBits + LossInfo + Clone, C: Coefficient>(
+    key: &K,
+    coeff: &mut C,
+    qubit: usize,
+    rule: impl FnOnce(bool, bool) -> ([bool; 2], bool),
+) -> Option<K> {
+    if key.is_lost(qubit) {
+        return None;
+    }
+    let [x, z] = Pauli::xz_from_code(key.pauli_code(qubit));
+    let ([new_x, new_z], flip) = rule(x, z);
+    let new_key = key.toggled_bits(qubit, x ^ new_x, z ^ new_z);
+    if flip {
+        coeff.mul_sign_assign(-1);
+    }
+    // Skipping unchanged keys slowed H and S on large sums in benchmarks.
+    Some(new_key)
+}
 
 /// Whether a gate on `qubit` can change `key`: every Clifford fixes `I` and lost sites.
 fn active<K: PauliBits + LossInfo>(key: &K, qubit: usize) -> bool {
@@ -101,8 +125,13 @@ impl<S: SignFlipByKey, P> Sum<S, P> {
         for &qubit in indices {
             self.check_qubit(qubit);
         }
-        self.storage
-            .flip_sign_by_key(|key| indices.iter().fold(false, |flip, &q| flip ^ negate(key, q)));
+        if let &[q] = indices {
+            self.storage.flip_sign_by_key(|key| negate(key, q));
+        } else {
+            self.storage.flip_sign_by_key(|key| {
+                indices.iter().fold(false, |flip, &q| flip ^ negate(key, q))
+            });
+        }
     }
 }
 
@@ -115,57 +144,29 @@ where
     Phased<S::Key>: Clifford,
 {
     fn x(&mut self, qubit: usize) {
-        self.check_qubit(qubit);
-        self.storage
-            .flip_sign_by_key(|key| !key.is_lost(qubit) && key.z_bit(qubit));
+        self.x_many(&[qubit]);
     }
 
     fn y(&mut self, qubit: usize) {
-        self.check_qubit(qubit);
-        self.storage
-            .flip_sign_by_key(|key| !key.is_lost(qubit) && (key.x_bit(qubit) ^ key.z_bit(qubit)));
+        self.y_many(&[qubit]);
     }
 
     fn z(&mut self, qubit: usize) {
-        self.check_qubit(qubit);
-        self.storage
-            .flip_sign_by_key(|key| !key.is_lost(qubit) && key.x_bit(qubit));
+        self.z_many(&[qubit]);
     }
 
     #[inline(always)]
     fn h(&mut self, qubit: usize) {
         self.check_qubit(qubit);
-        self.storage.rekey_bijective_partial(|key, coeff| {
-            if key.is_lost(qubit) {
-                return None;
-            }
-            let code = key.pauli_code(qubit);
-            let x = code & 1 != 0;
-            let z = code & 2 != 0;
-            let new_key = key.toggled_bits(qubit, x ^ z, x ^ z);
-            if x & z {
-                coeff.mul_sign_assign(-1);
-            }
-            Some(new_key)
-        });
+        self.storage
+            .rekey_bijective_partial(|key, coeff| single_gate(key, coeff, qubit, heisenberg::h));
     }
 
     #[inline(always)]
     fn s(&mut self, qubit: usize) {
         self.check_qubit(qubit);
-        self.storage.rekey_bijective(|key, coeff| {
-            if key.is_lost(qubit) {
-                return None;
-            }
-            let code = key.pauli_code(qubit);
-            let x = code & 1 != 0;
-            let z = code & 2 != 0;
-            let new_key = key.toggled_bits(qubit, false, x);
-            if x & !z {
-                coeff.mul_sign_assign(-1);
-            }
-            Some(new_key)
-        });
+        self.storage
+            .rekey_bijective(|key, coeff| single_gate(key, coeff, qubit, heisenberg::s));
     }
 
     fn s_dag(&mut self, qubit: usize) {
@@ -195,18 +196,18 @@ where
             if key.is_lost(control) || key.is_lost(target) {
                 return None;
             }
-            let c = key.pauli_code(control);
-            let t = key.pauli_code(target);
-            let xc = c & 1 != 0;
-            let zt = t & 2 != 0;
-            if xc & zt & ((t & 1 != 0) == (c & 2 != 0)) {
+            let [xc, zc] = Pauli::xz_from_code(key.pauli_code(control));
+            let [xt, zt] = Pauli::xz_from_code(key.pauli_code(target));
+            let ([_, new_zc, new_xt, _], flip) = heisenberg::cnot([xc, zc, xt, zt]);
+            if flip {
                 coeff.mul_sign_assign(-1);
             }
-            // CNOT toggles target X by control X, and control Z by target Z.
-            Some(
-                key.clone()
-                    .into_toggled_bits2(control, [false, zt], target, [xc, false]),
-            )
+            Some(key.clone().into_toggled_bits2(
+                control,
+                [false, zc ^ new_zc],
+                target,
+                [xt ^ new_xt, false],
+            ))
         });
     }
 
@@ -228,28 +229,16 @@ where
     Phased<S::Key>: Clifford,
 {
     fn x_many(&mut self, indices: &[usize]) {
-        if let &[qubit] = indices {
-            self.x(qubit);
-            return;
-        }
         self.flip_signs_many(indices, |key, q| !key.is_lost(q) && key.z_bit(q));
     }
 
     fn y_many(&mut self, indices: &[usize]) {
-        if let &[qubit] = indices {
-            self.y(qubit);
-            return;
-        }
         self.flip_signs_many(indices, |key, q| {
             !key.is_lost(q) && (key.x_bit(q) ^ key.z_bit(q))
         });
     }
 
     fn z_many(&mut self, indices: &[usize]) {
-        if let &[qubit] = indices {
-            self.z(qubit);
-            return;
-        }
         self.flip_signs_many(indices, |key, q| !key.is_lost(q) && key.x_bit(q));
     }
 

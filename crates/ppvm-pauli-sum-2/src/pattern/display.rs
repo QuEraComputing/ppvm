@@ -27,7 +27,7 @@ impl fmt::Display for Atom {
         let letters: String = [Pauli::X, Pauli::Z, Pauli::Y]
             .into_iter()
             .filter(|&pauli| set.accepts(pauli))
-            .map(letter)
+            .map(Pauli::as_char)
             .chain(set.accepts_lost().then_some('L'))
             .collect();
         let optional = if set.accepts(Pauli::I) { "?" } else { "" };
@@ -55,14 +55,5 @@ impl fmt::Display for PauliPattern {
             write!(f, "{decorated}")?;
         }
         Ok(())
-    }
-}
-
-fn letter(pauli: Pauli) -> char {
-    match pauli {
-        Pauli::I => 'I',
-        Pauli::X => 'X',
-        Pauli::Y => 'Y',
-        Pauli::Z => 'Z',
     }
 }

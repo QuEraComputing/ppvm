@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/QuEraComputing/ppvm/compare/v0.5.0...v0.6.0) - 2026-12-20
+
+### Added
+
+- *(vihaco)* [**breaking**] upgrade to vihaco 0.9.0 and SST v2 ([#336](https://github.com/QuEraComputing/ppvm/pull/336))
+
 ## [0.5.0](https://github.com/QuEraComputing/ppvm/compare/v0.4.1...v0.5.0) - 2026-12-10
 
 ### Removed

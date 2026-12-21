@@ -11,7 +11,7 @@ mod active_dormant;
 
 use num_complex::Complex64;
 
-use crate::VirtualView;
+use crate::{RowRef, VirtualView};
 
 pub use active_dormant::{ActiveDormant, ActiveState, AxisPauli, DenseState, RotationCollapse};
 
@@ -36,9 +36,16 @@ pub trait VirtualState: Clone {
     /// `χ ← (a·I + b·O) χ` with `O = C⁻¹ (∏ Z_q) C` over `qubits`.
     fn rotate(&mut self, t: &mut VirtualView<'_>, qubits: &[usize], a: Complex64, b: Complex64);
 
+    /// Unnormalized weights of the eigenvalues `+1` and `-1` of `o`, a
+    /// Hermitian Pauli string on the virtual qubits such as
+    /// [`VirtualView::pauli_product`].
+    fn pauli_weights(&self, o: RowRef<'_>) -> [f64; 2];
+
     /// Unnormalized weights of the outcomes `0` and `1` of `Z_q`. Takes `&mut`
     /// so an implementor may change basis here and reuse it in `collapse`.
-    fn z_weights(&mut self, t: &mut VirtualView<'_>, q: usize) -> [f64; 2];
+    fn z_weights(&mut self, t: &mut VirtualView<'_>, q: usize) -> [f64; 2] {
+        self.pauli_weights(t.iz(q))
+    }
 
     /// Project onto outcome `m` of `Z_q` and renormalize. The outcome must have
     /// nonzero weight.

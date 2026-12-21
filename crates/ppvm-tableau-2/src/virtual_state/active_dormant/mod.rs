@@ -140,9 +140,9 @@ impl<S: ActiveState + Default> VirtualState for ActiveDormant<S> {
     }
 
     /// Deterministic, 50/50 for a dormant pivot, or the branch weights of `±P`.
-    fn z_weights(&mut self, t: &mut VirtualView<'_>, q: usize) -> [f64; 2] {
+    fn pauli_weights(&self, o: RowRef<'_>) -> [f64; 2] {
         debug_assert_eq!(self.active.len(), self.phi.num_axes());
-        match self.classify(t.iz(q)) {
+        match self.classify(o) {
             Case::Deterministic { outcome: false } => [1.0, 0.0],
             Case::Deterministic { outcome: true } => [0.0, 1.0],
             Case::DormantPivot => [0.5, 0.5],

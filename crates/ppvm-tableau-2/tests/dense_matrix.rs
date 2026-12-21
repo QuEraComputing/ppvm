@@ -512,6 +512,21 @@ fn pauli_code(axis: Pauli, q: usize, n: usize) -> usize {
     x << q | z << (n + q)
 }
 
+/// The Pauli string with code `x | z << n` as `(qubit, Pauli)` pairs.
+fn code_paulis(code: usize, n: usize) -> Vec<(usize, Pauli)> {
+    (0..n)
+        .map(|q| {
+            let p = match ((code >> q) & 1, (code >> (n + q)) & 1) {
+                (0, 0) => Pauli::I,
+                (1, 0) => Pauli::X,
+                (0, _) => Pauli::Z,
+                _ => Pauli::Y,
+            };
+            (q, p)
+        })
+        .collect()
+}
+
 /// `exp(−i θ/2 P) = cos(θ/2)·I − i sin(θ/2)·P`.
 fn rotation(p: &Mat, theta: f64) -> Mat {
     let (s, co) = (theta / 2.0).sin_cos();
@@ -525,7 +540,8 @@ fn rotation(p: &Mat, theta: f64) -> Mat {
 
 /// Random three-qubit circuits of Cliffords, `T`, `T†`, one- and two-qubit
 /// Pauli rotations, `U3`, `R(φ, θ)` and measurements: after every step, all 64 Pauli
-/// expectations of `C |χ⟩` match the state vector, and before every
+/// expectations of `C |χ⟩`, directly and from the virtual state's eigenvalue
+/// weights, match the state vector, and before every
 /// measurement the outcome weights match the Born probabilities.
 #[test]
 fn rotations_match_the_state_vector() {
@@ -620,6 +636,8 @@ fn rotations_match_the_state_vector() {
             v = apply_to_state(&m, &v);
             max_axes = max_axes.max(s.state().active().len());
             let chi = virtual_state(&s);
+            let mut t = s.tableau().clone();
+            let view = t.virtual_view();
             for code in 0..1usize << (2 * n) {
                 let (from_sim, from_state) = (
                     state_expectation(&chi, &conjugated(s.tableau(), code, &paulis)),
@@ -628,6 +646,13 @@ fn rotations_match_the_state_vector() {
                 assert!(
                     (from_sim - from_state).norm() < 1e-9,
                     "round {round} step {step}: Pauli {code:#b}: simulator {from_sim}, state {from_state}"
+                );
+                let o = view.pauli_product(code_paulis(code, n));
+                let [w0, w1] = s.state().pauli_weights(o.row());
+                let from_weights = (w0 - w1) / (w0 + w1);
+                assert!(
+                    (from_weights - from_state.re).abs() < 1e-9,
+                    "round {round} step {step}: Pauli {code:#b}: weights {from_weights}, state {from_state}"
                 );
             }
         }

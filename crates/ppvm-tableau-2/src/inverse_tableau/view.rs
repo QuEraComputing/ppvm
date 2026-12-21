@@ -52,13 +52,6 @@ impl OwnedRow {
     }
 }
 
-/// `(x, z) ← (x, z) · r` on bare rows. Returns `k` with the product picking up
-/// `iᵏ`, including `r`'s sign.
-#[inline]
-fn times_row(x: &mut [BitWord], z: &mut [BitWord], r: RowRef<'_>) -> u8 {
-    row_product(x, z, r.x, r.z) + 2 * u8::from(r.negative)
-}
-
 /// The virtual side of an [`InverseTableau`]: row reads and changes of basis
 /// `C ← C·V`, but no physical gates. A virtual state gets this view, so it can
 /// change basis together with its own state while `|ψ⟩` stays the same.
@@ -69,6 +62,38 @@ pub struct VirtualView<'a> {
 impl InverseTableau {
     pub fn virtual_view(&mut self) -> VirtualView<'_> {
         VirtualView { t: self }
+    }
+
+    /// `O = C⁻¹ P C` for `P = ⊗ P_q` given as `(q, P_q)` on distinct qubits.
+    /// `P` is Hermitian, so `O` is a Pauli string with sign ±1.
+    #[inline]
+    pub fn pauli_product(&self, paulis: impl IntoIterator<Item = (usize, Pauli)>) -> OwnedRow {
+        let stride = self.stride;
+        let (mut x, mut z) = (vec![ZERO; stride], vec![ZERO; stride]);
+        // Power of `i` in front of the product of the bare rows.
+        let mut phase = 0u8;
+        for (q, p) in paulis {
+            let [has_x, has_z] = p.xz_bits();
+            // `row_product` gives the power of `i` from the product; a row's sign adds `i²`.
+            if has_x {
+                let r = self.ix(q);
+                let times_row = row_product(&mut x, &mut z, r.x, r.z) + 2 * u8::from(r.negative);
+                phase = phase.wrapping_add(times_row);
+            }
+            if has_z {
+                let r = self.iz(q);
+                let times_row = row_product(&mut x, &mut z, r.x, r.z) + 2 * u8::from(r.negative);
+                phase = phase.wrapping_add(times_row);
+            }
+            // `Y = i·X·Z`, so `C⁻¹ Y_q C = i · ix_q · iz_q`.
+            phase = phase.wrapping_add(u8::from(has_x && has_z));
+        }
+        debug_assert_eq!(phase % 2, 0, "conjugate of a Hermitian Pauli is Hermitian");
+        OwnedRow {
+            x,
+            z,
+            negative: phase % 4 == 2,
+        }
     }
 }
 
@@ -92,31 +117,10 @@ impl VirtualView<'_> {
         self.pauli_product(qubits.iter().map(|&q| (q, Pauli::Z)))
     }
 
-    /// `O = C⁻¹ P C` for `P = ⊗ P_q` given as `(q, P_q)` on distinct qubits.
-    /// `P` is Hermitian, so `O` is a Pauli string with sign ±1.
+    /// See [`InverseTableau::pauli_product`].
     #[inline]
     pub fn pauli_product(&self, paulis: impl IntoIterator<Item = (usize, Pauli)>) -> OwnedRow {
-        let stride = self.t.stride;
-        let (mut x, mut z) = (vec![ZERO; stride], vec![ZERO; stride]);
-        // Power of `i` in front of the product of the bare rows.
-        let mut phase = 0u8;
-        for (q, p) in paulis {
-            let [has_x, has_z] = p.xz_bits();
-            if has_x {
-                phase = phase.wrapping_add(times_row(&mut x, &mut z, self.t.ix(q)));
-            }
-            if has_z {
-                phase = phase.wrapping_add(times_row(&mut x, &mut z, self.t.iz(q)));
-            }
-            // `Y = i·X·Z`, so `C⁻¹ Y_q C = i · ix_q · iz_q`.
-            phase = phase.wrapping_add(u8::from(has_x && has_z));
-        }
-        debug_assert_eq!(phase % 2, 0, "conjugate of a Hermitian Pauli is Hermitian");
-        OwnedRow {
-            x,
-            z,
-            negative: phase % 4 == 2,
-        }
+        self.t.pauli_product(paulis)
     }
 
     /// See [`InverseTableau::change_basis1`].

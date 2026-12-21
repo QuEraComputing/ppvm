@@ -9,9 +9,11 @@
 use std::collections::{HashSet, VecDeque};
 
 use num_complex::Complex64 as C;
+use ppvm_pauli_word_2::PauliWord;
 use ppvm_tableau_2::{ActiveDormant, DenseState, GeneralizedTableau, InverseTableau, VirtualState};
 use ppvm_traits_2::{
-    AsymmetricLossChannel, Clifford, Measure, Pauli, RotXY, RotationOne, RotationTwo, TGate, U3Gate,
+    AsymmetricLossChannel, Clifford, Measure, Pauli, PauliBits, RotXY, RotationOne, RotationTwo,
+    TGate, U3Gate,
 };
 
 /// A dense `2^n × 2^n` matrix; basis index bit `q` is qubit `q`.
@@ -512,19 +514,13 @@ fn pauli_code(axis: Pauli, q: usize, n: usize) -> usize {
     x << q | z << (n + q)
 }
 
-/// The Pauli string with code `x | z << n` as `(qubit, Pauli)` pairs.
-fn code_paulis(code: usize, n: usize) -> Vec<(usize, Pauli)> {
-    (0..n)
-        .map(|q| {
-            let p = match ((code >> q) & 1, (code >> (n + q)) & 1) {
-                (0, 0) => Pauli::I,
-                (1, 0) => Pauli::X,
-                (0, _) => Pauli::Z,
-                _ => Pauli::Y,
-            };
-            (q, p)
-        })
-        .collect()
+/// The Pauli string with code `x | z << n` as a word.
+fn code_word(code: usize, n: usize) -> PauliWord {
+    let mut word = PauliWord::new(n);
+    for q in 0..n {
+        word.set_xz_bits(q, (code >> q) & 1 == 1, (code >> (n + q)) & 1 == 1);
+    }
+    word
 }
 
 /// `exp(−i θ/2 P) = cos(θ/2)·I − i sin(θ/2)·P`.
@@ -540,8 +536,8 @@ fn rotation(p: &Mat, theta: f64) -> Mat {
 
 /// Random three-qubit circuits of Cliffords, `T`, `T†`, one- and two-qubit
 /// Pauli rotations, `U3`, `R(φ, θ)` and measurements: after every step, all 64 Pauli
-/// expectations of `C |χ⟩`, directly and from the virtual state's eigenvalue
-/// weights, match the state vector, and before every
+/// expectations of `C |χ⟩`, directly and from
+/// [`GeneralizedTableau::expectation`], match the state vector, and before every
 /// measurement the outcome weights match the Born probabilities.
 #[test]
 fn rotations_match_the_state_vector() {
@@ -636,8 +632,6 @@ fn rotations_match_the_state_vector() {
             v = apply_to_state(&m, &v);
             max_axes = max_axes.max(s.state().active().len());
             let chi = virtual_state(&s);
-            let mut t = s.tableau().clone();
-            let view = t.virtual_view();
             for code in 0..1usize << (2 * n) {
                 let (from_sim, from_state) = (
                     state_expectation(&chi, &conjugated(s.tableau(), code, &paulis)),
@@ -647,12 +641,10 @@ fn rotations_match_the_state_vector() {
                     (from_sim - from_state).norm() < 1e-9,
                     "round {round} step {step}: Pauli {code:#b}: simulator {from_sim}, state {from_state}"
                 );
-                let o = view.pauli_product(code_paulis(code, n));
-                let [w0, w1] = s.state().pauli_weights(o.row());
-                let from_weights = (w0 - w1) / (w0 + w1);
+                let expectation = s.expectation(&code_word(code, n));
                 assert!(
-                    (from_weights - from_state.re).abs() < 1e-9,
-                    "round {round} step {step}: Pauli {code:#b}: weights {from_weights}, state {from_state}"
+                    (expectation - from_state.re).abs() < 1e-9,
+                    "round {round} step {step}: Pauli {code:#b}: expectation {expectation}, state {from_state}"
                 );
             }
         }

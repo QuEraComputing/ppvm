@@ -2389,6 +2389,7 @@ name = "ppvm-tableau-2"
 version = "0.0.0"
 dependencies = [
  "num-complex",
+ "ppvm-lossy-pauli-word-2",
  "ppvm-pauli-kernels",
  "ppvm-pauli-word-2",
  "ppvm-phased-pauli-word-2",

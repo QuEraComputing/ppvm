@@ -538,7 +538,7 @@ fn rotation(p: &Mat, theta: f64) -> Mat {
 /// Pauli rotations, `U3`, `R(φ, θ)` and measurements: after every step, all 64 Pauli
 /// expectations of `C |χ⟩`, directly and from
 /// [`GeneralizedTableau::expectation`], match the state vector, and before every
-/// measurement the outcome weights match the Born probabilities.
+/// measurement or projection the outcome weights match the Born probabilities.
 #[test]
 fn rotations_match_the_state_vector() {
     let n = 3;
@@ -619,12 +619,31 @@ fn rotations_match_the_state_vector() {
                         w1 / (w0 + w1)
                     );
                     stabilizer_measurements += usize::from(s.state().active().is_empty());
-                    let outcome = s.measure(a).expect("no loss");
-                    assert!(
-                        (if outcome { p1 } else { 1.0 - p1 }) > 1e-9,
-                        "round {round} step {step}: sampled an impossible outcome"
-                    );
-                    project(&mut v, a, outcome);
+                    if next() % 2 == 0 {
+                        let outcome = s.measure(a).expect("no loss");
+                        assert!(
+                            (if outcome { p1 } else { 1.0 - p1 }) > 1e-9,
+                            "round {round} step {step}: sampled an impossible outcome"
+                        );
+                        project(&mut v, a, outcome);
+                    } else {
+                        // Post-select a random outcome; an impossible one leaves the state as is.
+                        let m = next() % 2 == 1;
+                        let born = if m { p1 } else { 1.0 - p1 };
+                        match s.project(a, Some(m), 1e-9) {
+                            Ok(p) => {
+                                assert!(
+                                    (p - born).abs() < 1e-9,
+                                    "round {round} step {step}: P({m}) projected {p}, state {born}"
+                                );
+                                project(&mut v, a, m);
+                            }
+                            Err(e) => assert!(
+                                born < 1e-9 && e.prob < 1e-9,
+                                "round {round} step {step}: rejected P({m}) = {born}"
+                            ),
+                        }
+                    }
                     Mat::identity(n)
                 }
             };

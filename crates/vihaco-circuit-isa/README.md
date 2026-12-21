@@ -12,8 +12,8 @@ Part of [ppvm](https://github.com/QuEraComputing/ppvm), the Programmable Pauli V
 cargo add vihaco-circuit-isa
 ```
 
-- [Documentation](https://queracomputing.github.io/ppvm/)
-- [API reference](https://docs.rs/vihaco-circuit-isa)
+- [Documentation](https://bloqade.quera.com/docs/run/ppvm/)
+- [API reference](https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/vihaco_circuit_isa/)
 
 ## License
 

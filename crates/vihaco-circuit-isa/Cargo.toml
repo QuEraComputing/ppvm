@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/vihaco_circuit_isa/"
 description = "Quantum-circuit instruction set for the vihaco virtual machine, used by ppvm."
 
 [dependencies]

@@ -3,7 +3,7 @@ use ppvm_pauli_sum::{prelude::*, strategy::CoefficientThreshold};
 /*
 Implementation of the XZZ Ising chain Hamiltonian.
 See here https://qiskit-community.github.io/qiskit-algorithms/tutorials/13_trotterQRTE.html
-and here https://bloqade.quera.com/latest/digital/tutorials/circuits_with_bloqade/#squin-kernel-statements
+and here https://bloqade.quera.com/docs/program/tutorials/circuits-with-bloqade/#squin-kernel-statements
  */
 
 // type alias

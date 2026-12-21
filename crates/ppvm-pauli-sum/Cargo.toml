@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://bloqade.quera.com/docs/reference/ppvm/stable/generated/rust/ppvm_pauli_sum/"
 description = "Pauli-propagation engine for ppvm: `PauliSum`, truncation strategies and ready-made configs."
 
 [dependencies]

@@ -28,7 +28,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://queracomputing.github.io/ppvm/"
+Homepage = "https://bloqade.quera.com/docs/run/ppvm/"
+Documentation = "https://bloqade.quera.com/docs/reference/ppvm/stable/generated/ppvm/"
 Repository = "https://github.com/QuEraComputing/ppvm"
 Issues = "https://github.com/QuEraComputing/ppvm/issues"
 

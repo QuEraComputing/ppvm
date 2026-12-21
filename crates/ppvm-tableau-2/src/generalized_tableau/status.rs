@@ -3,9 +3,9 @@
 
 /// A qubit relative to the computational subspace. Lost and leaked qubits are
 /// inactive: gates skip them. Measuring a lost qubit gives `None`, a leaked
-/// one its pinned bit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum QubitStatus {
+/// one its pinned bit. Only the loss and leakage channels and resets change it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum QubitStatus {
     #[default]
     Live,
     Lost,

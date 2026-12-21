@@ -33,6 +33,21 @@ impl<V: VirtualState> GeneralizedTableau<V> {
         self.collapse(q, m);
         m
     }
+
+    /// [`measure`](Measure::measure) with readout error: the state collapses
+    /// onto the true outcome, and the returned bit is flipped with
+    /// probability `p`. A lost qubit gives `None` and draws nothing.
+    pub fn measure_noisy(&mut self, q: usize, p: f64) -> Option<bool> {
+        let m = self.measure(q)?;
+        Some(self.flip_with_prob(m, p))
+    }
+
+    /// Flip `bit` with probability `p`, drawing from this simulator's RNG so
+    /// one seed fixes every draw of a shot. `p = 0` draws nothing.
+    pub fn flip_with_prob(&mut self, bit: bool, p: f64) -> bool {
+        debug_assert!((0.0..=1.0).contains(&p), "p must be in [0, 1], got {p}");
+        bit ^ (p > 0.0 && self.rng.random::<f64>() < p)
+    }
 }
 
 /// Measure `Z_q` and collapse; `Some(true)` for `|1⟩`. A lost qubit gives
@@ -199,5 +214,39 @@ mod tests {
         let mut s = Sim::new_with_seed(1, 0);
         s.x(0);
         assert_eq!(s.measure(0), Some(true));
+    }
+
+    /// Readout error is classical: the flip rate is `p`, and the state keeps
+    /// the true outcome, so a noiseless measurement afterwards reads it.
+    #[test]
+    fn readout_flips_at_rate_p_without_touching_the_state() {
+        let (p, shots) = (0.15, 20_000);
+        let mut flips = 0;
+        for seed in 0..shots {
+            let mut s = Sim::new_with_seed(2, seed);
+            s.h(0);
+            s.cnot(0, 1);
+            let noisy = s.measure_noisy(0, p).unwrap();
+            let truth = s.measure(1).unwrap();
+            assert_eq!(s.measure(0), Some(truth), "state keeps the true outcome");
+            flips += usize::from(noisy != truth);
+        }
+        let sigma = (p * (1.0 - p) / shots as f64).sqrt();
+        let rate = flips as f64 / shots as f64;
+        assert!((rate - p).abs() < 5.0 * sigma, "flip rate {rate}");
+    }
+
+    /// `p = 0` draws nothing, so a seed gives the same shot as plain
+    /// `measure`; a lost qubit reads `None`.
+    #[test]
+    fn noiseless_readout_keeps_the_rng_stream() {
+        let (mut a, mut b) = (Sim::new_with_seed(1, 3), Sim::new_with_seed(1, 3));
+        for _ in 0..64 {
+            a.h(0);
+            b.h(0);
+            assert_eq!(a.measure_noisy(0, 0.0), b.measure(0));
+        }
+        a.loss_channel(0, 1.0);
+        assert_eq!(a.measure_noisy(0, 1.0), None);
     }
 }

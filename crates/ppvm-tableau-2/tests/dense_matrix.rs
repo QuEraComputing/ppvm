@@ -9,9 +9,11 @@
 use std::collections::{HashSet, VecDeque};
 
 use num_complex::Complex64 as C;
+use ppvm_pauli_word_2::PauliWord;
 use ppvm_tableau_2::{ActiveDormant, DenseState, GeneralizedTableau, InverseTableau, VirtualState};
 use ppvm_traits_2::{
-    AsymmetricLossChannel, Clifford, Measure, Pauli, RotXY, RotationOne, RotationTwo, TGate, U3Gate,
+    AsymmetricLossChannel, Clifford, Measure, Pauli, PauliBits, RotXY, RotationOne, RotationTwo,
+    TGate, U3Gate,
 };
 
 /// A dense `2^n × 2^n` matrix; basis index bit `q` is qubit `q`.
@@ -512,6 +514,15 @@ fn pauli_code(axis: Pauli, q: usize, n: usize) -> usize {
     x << q | z << (n + q)
 }
 
+/// The Pauli string with code `x | z << n` as a word.
+fn code_word(code: usize, n: usize) -> PauliWord {
+    let mut word = PauliWord::new(n);
+    for q in 0..n {
+        word.set_xz_bits(q, (code >> q) & 1 == 1, (code >> (n + q)) & 1 == 1);
+    }
+    word
+}
+
 /// `exp(−i θ/2 P) = cos(θ/2)·I − i sin(θ/2)·P`.
 fn rotation(p: &Mat, theta: f64) -> Mat {
     let (s, co) = (theta / 2.0).sin_cos();
@@ -525,8 +536,9 @@ fn rotation(p: &Mat, theta: f64) -> Mat {
 
 /// Random three-qubit circuits of Cliffords, `T`, `T†`, one- and two-qubit
 /// Pauli rotations, `U3`, `R(φ, θ)` and measurements: after every step, all 64 Pauli
-/// expectations of `C |χ⟩` match the state vector, and before every
-/// measurement the outcome weights match the Born probabilities.
+/// expectations of `C |χ⟩`, directly and from
+/// [`GeneralizedTableau::expectation`], match the state vector, and before every
+/// measurement or projection the outcome weights match the Born probabilities.
 #[test]
 fn rotations_match_the_state_vector() {
     let n = 3;
@@ -607,12 +619,31 @@ fn rotations_match_the_state_vector() {
                         w1 / (w0 + w1)
                     );
                     stabilizer_measurements += usize::from(s.state().active().is_empty());
-                    let outcome = s.measure(a).expect("no loss");
-                    assert!(
-                        (if outcome { p1 } else { 1.0 - p1 }) > 1e-9,
-                        "round {round} step {step}: sampled an impossible outcome"
-                    );
-                    project(&mut v, a, outcome);
+                    if next() % 2 == 0 {
+                        let outcome = s.measure(a).expect("no loss");
+                        assert!(
+                            (if outcome { p1 } else { 1.0 - p1 }) > 1e-9,
+                            "round {round} step {step}: sampled an impossible outcome"
+                        );
+                        project(&mut v, a, outcome);
+                    } else {
+                        // Post-select a random outcome; an impossible one leaves the state as is.
+                        let m = next() % 2 == 1;
+                        let born = if m { p1 } else { 1.0 - p1 };
+                        match s.project(a, Some(m), 1e-9) {
+                            Ok(p) => {
+                                assert!(
+                                    (p - born).abs() < 1e-9,
+                                    "round {round} step {step}: P({m}) projected {p}, state {born}"
+                                );
+                                project(&mut v, a, m);
+                            }
+                            Err(e) => assert!(
+                                born < 1e-9 && e.prob < 1e-9,
+                                "round {round} step {step}: rejected P({m}) = {born}"
+                            ),
+                        }
+                    }
                     Mat::identity(n)
                 }
             };
@@ -628,6 +659,11 @@ fn rotations_match_the_state_vector() {
                 assert!(
                     (from_sim - from_state).norm() < 1e-9,
                     "round {round} step {step}: Pauli {code:#b}: simulator {from_sim}, state {from_state}"
+                );
+                let expectation = s.expectation(&code_word(code, n));
+                assert!(
+                    (expectation - from_state.re).abs() < 1e-9,
+                    "round {round} step {step}: Pauli {code:#b}: expectation {expectation}, state {from_state}"
                 );
             }
         }

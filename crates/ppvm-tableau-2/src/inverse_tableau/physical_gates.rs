@@ -258,41 +258,20 @@ impl CliffordBatch for InverseTableau {}
 #[cfg(test)]
 mod tests {
     use ppvm_pauli_word_2::PauliWord;
-    use ppvm_phased_pauli_word_2::Phased;
-    use ppvm_traits_2::{PauliBits, Phase};
+    use ppvm_traits_2::PauliBits;
 
-    use super::super::RowRef;
     use super::super::test_support::*;
     use super::*;
 
-    type Reference = Phased<PauliWord<[u64; 4]>>;
-
-    /// `C⁻¹ P C` for `C = G_m ⋯ G_1`: propagate `P` through the gates in reverse.
-    fn heisenberg(n: usize, q: usize, z: bool, circuit: &[Gate]) -> Reference {
+    /// `C⁻¹ X_q C` (`z = false`) or `C⁻¹ Z_q C` (`z = true`).
+    fn heisenberg_single(n: usize, q: usize, z: bool, circuit: &[Gate]) -> Reference {
         let mut word = PauliWord::new(n);
         if z {
             word.set_z_bit(q, true);
         } else {
             word.set_x_bit(q, true);
         }
-        let mut p = Phased::new(word);
-        for &gate in circuit.iter().rev() {
-            apply(&mut p, gate);
-        }
-        p
-    }
-
-    fn assert_row_eq(row: RowRef, expected: &Reference, n: usize) {
-        for j in 0..n {
-            assert_eq!(row.x_bit(j), expected.word().x_bit(j), "x bit {j}");
-            assert_eq!(row.z_bit(j), expected.word().z_bit(j), "z bit {j}");
-        }
-        let negative = match expected.phase() {
-            Phase::Pos1 => false,
-            Phase::Neg1 => true,
-            phase => panic!("non-Hermitian reference phase {phase:?}"),
-        };
-        assert_eq!(row.negative, negative, "sign");
+        heisenberg(word, circuit)
     }
 
     /// Rows must equal `C⁻¹ X_q C` / `C⁻¹ Z_q C` computed by Heisenberg
@@ -306,8 +285,8 @@ mod tests {
                 apply(&mut t, gate);
             }
             for q in 0..n {
-                assert_row_eq(t.ix(q), &heisenberg(n, q, false, &circuit), n);
-                assert_row_eq(t.iz(q), &heisenberg(n, q, true, &circuit), n);
+                assert_row_eq(t.ix(q), &heisenberg_single(n, q, false, &circuit), n);
+                assert_row_eq(t.iz(q), &heisenberg_single(n, q, true, &circuit), n);
             }
         }
     }

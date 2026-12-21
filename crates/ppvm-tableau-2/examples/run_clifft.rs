@@ -15,10 +15,9 @@
 //!
 //! Clifft's plain `R_X(α)`, `R_Y(α)`, `R_Z(α)` and `U3(θ, φ, λ)` / `U(…)`
 //! lines (angles in half-turns) are rewritten into `stim-parser`'s `I[…]` tags before parsing.
-//! `stim-parser` drops `rec[-k]` targets, so detectors are not evaluated here;
-//! `--records` writes each shot's measurement record as a line of `0`/`1` to
-//! check detector statistics outside the timed loop. Workloads are fetched by
-//! `scripts/fetch_clifft_bench.sh`.
+//! Detectors are not evaluated here; `--records` writes each shot's measurement
+//! record as a line of `0`/`1` to check detector statistics outside the timed
+//! loop. Workloads are fetched by `scripts/fetch_clifft_bench.sh`.
 
 use std::fmt::Write as _;
 use std::time::Instant;
@@ -146,12 +145,14 @@ struct Pools {
 fn lower(instructions: &[ExtendedInstruction], ops: &mut Vec<Op>, pools: &mut Pools) {
     for instruction in instructions {
         match instruction {
+            // Stim fuses `CX rec[-k] q` with a following `CX a b`, so each pair decides.
             ExtendedInstruction::Gate(g) if g.targets.iter().any(|t| t.as_qubit().is_none()) => ops
-                .extend(
-                    g.targets
-                        .chunks(2)
-                        .map(|pair| feedback(g.name, pair[0], pair[1])),
-                ),
+                .extend(g.targets.chunks(2).map(|pair| {
+                    match (pair[0].as_qubit(), pair[1].as_qubit()) {
+                        (Some(a), Some(b)) => Op::Two(g.name, a, b),
+                        _ => feedback(g.name, pair[0], pair[1]),
+                    }
+                })),
             ExtendedInstruction::Gate(g) => {
                 let qs: Vec<usize> = g
                     .targets

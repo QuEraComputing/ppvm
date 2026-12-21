@@ -4,14 +4,15 @@
 //! Cross-check Heisenberg channels against `ppvm-tableau-2` trajectories.
 //! Each tableau run prepares a Z-basis (or lost) state, applies the channel
 //! forward, and measures; the sum applies the channel backward to an
-//! observable and evaluates it on the prepared state.
+//! observable and evaluates it on the prepared state. With non-Clifford
+//! gates, each trajectory reports `expectation` of the observable instead.
 
 use approx::assert_abs_diff_eq;
-use ppvm_pauli_sum_2::LossyPauliSum;
+use ppvm_pauli_sum_2::{LossyPauliSum, LossyPauliWord};
 use ppvm_tableau_2::{ActiveDormant, DenseState, GeneralizedTableau};
 use ppvm_traits_2::{
     Clifford, CorrelatedLossChannel, Depolarizing, Depolarizing2, LossChannel, Measure, PauliError,
-    ResetLossChannel, TwoQubitPauliError,
+    ResetLossChannel, RotationOne, TGate, TwoQubitPauliError,
 };
 
 type Sim = GeneralizedTableau<ActiveDormant<DenseState>>;
@@ -146,4 +147,48 @@ fn loss_observables_agree_with_tableau_trajectories() {
         ),
     ];
     assert_matches_tableau(&["10", "L1", "1L", "LL"], &channels);
+}
+
+/// Per-trajectory expectations of lossy words, `X` and `Y` included, average to
+/// the Heisenberg sum through a non-Clifford circuit with loss.
+#[test]
+fn lossy_word_expectations_average_to_the_sum() {
+    const WORDS: [&str; 16] = [
+        "II", "ZI", "IZ", "ZZ", "XI", "IX", "XX", "YZ", "XY", "LI", "LZ", "LX", "IL", "XL", "YL",
+        "LL",
+    ];
+    let mut averages = [0.0; WORDS.len()];
+    for seed in 0..SHOTS {
+        let mut sim = Sim::new_with_seed(2, seed);
+        sim.h(0);
+        sim.t(0);
+        sim.cx(0, 1);
+        sim.rx(1, 0.8);
+        sim.loss_channel(0, 0.3);
+        sim.h(0);
+        sim.t(1);
+        sim.correlated_loss_channel(0, 1, [0.1, 0.15, 0.2]);
+        for (average, word) in averages.iter_mut().zip(WORDS) {
+            let word: LossyPauliWord = word.into();
+            *average += sim.expectation(&word) / SHOTS as f64;
+        }
+    }
+    for (average, word) in averages.into_iter().zip(WORDS) {
+        let mut sum = LossyPauliSum::<f64>::new(2);
+        sum += (word, 1.0);
+        // Heisenberg order: the last forward operation acts first.
+        sum.correlated_loss_channel(0, 1, [0.1, 0.15, 0.2]);
+        sum.t(1);
+        sum.h(0);
+        sum.loss_channel(0, 0.3);
+        sum.rx(1, 0.8);
+        sum.cx(0, 1);
+        sum.t(0);
+        sum.h(0);
+        let expected: f64 = sum
+            .iter()
+            .map(|(key, c)| c * basis_value(&key.to_string(), "00"))
+            .sum();
+        assert_abs_diff_eq!(average, expected, epsilon = 0.035);
+    }
 }

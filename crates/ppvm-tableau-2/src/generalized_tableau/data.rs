@@ -46,6 +46,15 @@ impl<V: VirtualState> GeneralizedTableau<V> {
         forked
     }
 
+    /// Back to `|0…0⟩` with every qubit live, as from [`new`](Self::new). The
+    /// RNG is not reseeded, so later draws continue its stream.
+    pub fn reset_all(&mut self) {
+        let n = self.num_qubits();
+        self.tableau = InverseTableau::new(n);
+        self.state = V::new(n);
+        self.status.fill(QubitStatus::Live);
+    }
+
     fn with_rng(n: usize, rng: SmallRng) -> Self {
         Self {
             tableau: InverseTableau::new(n),
@@ -131,5 +140,48 @@ impl<V: VirtualState> GeneralizedTableau<V> {
             }
             Pauli::Z | Pauli::I => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ppvm_traits_2::{LeakageChannel, LossChannel, Measure, RotationOne, TGate};
+
+    use super::*;
+    use crate::{ActiveDormant, DenseState};
+
+    type Sim = GeneralizedTableau<ActiveDormant<DenseState>>;
+
+    /// After non-Clifford gates, a measurement, loss and leakage, `reset_all`
+    /// gives the same state as a fresh simulator, but keeps the RNG stream.
+    #[test]
+    fn reset_all_matches_a_fresh_state_and_keeps_the_rng() {
+        let fresh = Sim::new_with_seed(4, 7);
+        let mut s = fresh.clone();
+        s.h(0);
+        s.t(0);
+        s.cx(0, 1);
+        s.rx(2, 0.7);
+        s.measure(2);
+        s.loss_channel(0, 1.0);
+        s.leakage_channel(1, 0.0, 1.0);
+        s.rx(3, 0.3);
+        assert!(!s.state().is_zero());
+        s.reset_all();
+        assert_eq!(s.tableau(), fresh.tableau());
+        assert_eq!(s.state(), fresh.state());
+        assert!((0..4).all(|q| !s.is_lost(q) && !s.is_leaked(q)));
+
+        // Same state, so only the RNG can tell the two apart.
+        let mut f = fresh.clone();
+        let draws = |sim: &mut Sim| -> Vec<bool> {
+            (0..64)
+                .map(|_| {
+                    sim.h(0);
+                    sim.measure(0).unwrap()
+                })
+                .collect()
+        };
+        assert_ne!(draws(&mut s), draws(&mut f), "reset_all reseeded the RNG");
     }
 }

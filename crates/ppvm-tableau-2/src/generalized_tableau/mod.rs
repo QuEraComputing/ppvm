@@ -22,3 +22,4 @@ mod status;
 
 pub use data::GeneralizedTableau;
 pub use project::ImpossibleOutcome;
+pub use status::QubitStatus;

@@ -76,6 +76,11 @@ impl<V: VirtualState> GeneralizedTableau<V> {
         &self.state
     }
 
+    /// The status of `q`: live, lost or leaked.
+    pub fn status(&self, q: usize) -> QubitStatus {
+        self.status[q]
+    }
+
     /// Whether `q` is lost: gates skip it and measuring it gives `None`.
     pub fn is_lost(&self, q: usize) -> bool {
         self.status[q] == QubitStatus::Lost

@@ -2153,8 +2153,10 @@ name = "ppvm-lindblad"
 version = "0.5.0"
 dependencies = [
  "approx",
+ "bitvec",
  "criterion 0.7.0",
  "fxhash",
+ "hashbrown 0.17.1",
  "nalgebra",
  "ndarray",
  "num",
